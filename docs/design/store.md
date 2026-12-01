@@ -5159,6 +5159,11 @@ here repeats an argument made in a section above. Items 1–5, 8, 9,
 are recorded here and not made there; items 10 and 16 are
 **proposals** rather than amendments, because they touch the wire.
 
+An item's number is permanent. `§14(N)` names the same item wherever
+it is cited, in this document and in the code, so a number is never
+reused and never moved; numbers need not be contiguous, and work on
+parallel branches takes them from disjoint ranges.
+
 Items 18 to 48 are the object server's, and they describe what
 `srv/libshoalsrv.a` and `cmd/shoalsrv` **do today**. Items 49 to 56
 are the monitor's, and they describe what `mon/libshoalmon.a` and
@@ -5166,2056 +5171,2176 @@ are the monitor's, and they describe what `mon/libshoalmon.a` and
 is not built; each says which. Items 57 to 60 are the 9P client's
 (§12), which nothing in this build dials with.
 
-1. **`cur` cannot usefully be durable (layer-a §5.2).** Layer-a
-   required currency recorded "durably as `cur=<epoch>`" and, two
-   lines later, invalidated for every object on every process start:
-   the only moment a durable value could be read is the moment it
-   must be discarded. *Made:* "durably" is gone; both invalidation
-   MUSTs and `cur=` in `/meta` stay, as an in-memory value (§5, R5).
-
-2. **Step 5b's dirty record is committed *with* the update, not
-   before it (layer-a §5.4).** The `Edirty` entries ride in the same
-   record as the `Eobj`, so either both are durable or neither.
-   That is not strictly stronger — layer-a's stated order covers one
-   window this order does not — and §2.6 is where the window and the
-   restart `fullsync` that closes it are argued. *Made:* step 5b
-   reads "durable no later than the update", and the restart
-   obligation is written into layer-a §7.1 so the licence cannot be
-   taken without the rescue.
-
-3. **Layer-a assigned no home to state the store must hold (layer-a
-   §2.3, §6.3, §8.6).** The pinned `monid`, the highest adopted epoch
-   and the monotonic `qid.path` counter must all survive a restart,
-   and layer-a named no place for them. *Made:* they live in the
-   superblock, and layer-a now states the two orderings that make
-   them mean anything — the epoch durable before the instance acts
-   under it, the `qid.path` high-water durable before any value in
-   its batch is issued. §2.2 argues both, including why the counter
-   must be a stored high-water rather than a maximum over live
-   records.
-
-4. **Layer-a §5.5's resync arithmetic omits the disk.** 185–545 ms is
-   wire time; the receiving disk costs seconds (§11). *Made:*
-   qualitatively, pointing here. It does not carry this document's
-   2.5 s figure, because that figure rests on eight-way concurrency
-   read off a table of independent writers (§16a(1)), and a number in
-   the ratified contract should be one somebody measured for the case
-   it describes.
-
-5. **Layer-a §5.4's "plus local I/O" is the dominant term, not a
-   rounding error.** The honest sum is 3·`replms` plus 9–18 ms
-   ordinarily, plus the object's queue, plus — when the log is full —
-   a wait bounded by `ckwaitms` rather than by `replms` (§6). At a
-   `replms` tuned toward the sub-millisecond LAN the local term is
-   the whole cost. *Made:* layer-a §5.4 names the checkpoint wait.
-
-6. **`disk full` stays definitive, and no retryable error is added.**
-   Adding a retryable `busy` to layer-a §2.6 would be a wire change
-   made to paper over a store that cannot bound its own checkpoint;
-   §6 fixes the cause instead and bounds the wait. *Not made,* and
-   §16b(2) records the product call.
-
-7. **The flush channel is not exclusive, and the store requires it
-   anyway.** `/dev/sdXX/raw` admits any number of openers and the
-   cdb→data→status state is per unit, so concurrent users corrupt
-   each other's commands rather than being excluded. *Not made:*
-   layer-a never mentions the `sd` unit and D4 says only "one
-   instance per disk", so the deployment rule (§2.1) and the
-   single-owner flusher (§3.2) are written down here, together with
-   the refusal to start without the channel and `-w` as the only way
-   past it.
-
-8. **Formatting precedes the map that defines the format (layer-a
-   §3.4).** Step 1 there has a server generate its identity before it
-   has a map, so before it knows `blksz` and `objmax`, which this
-   store's geometry depends on. *Made:* layer-a §3.4 says the format
-   step needs them, and the server MUST refuse to serve if the
-   adopted map's `blksz`, `objmax` or `csumalg` differs from what the
-   disk was formatted with — `csumalg` because a mismatch invalidates
-   every stored digest.
-
-9. **Layer-a §10.2's evidence items: two answered, one settled, one
-   not.** The local layout and monitor durability questions are this
-   document. `blksz` at `Wunit` is settled by measurement and layer-a
-   §1.4's default is 16384. Not settled: whether a full `/obj`
-   snapshot is affordable — 3.1 MB at 2.6·10^5 objects but 12 MB per
-   open fid at `nslots = 2^20`, so `objsnap=partial` is unnecessary at
-   the Layer B envelope and not demonstrated unnecessary at this
-   design's own maximum (§9). That 12 MB is the vector alone; §9's
-   102 MB for eight fids is the same vector with its allocation
-   slack, 12.75 MiB each.
-
-10. **A `Tflush` after the commit still owes the cleanup half of step
-    7.** Once the commit is durable the discard half is vacuous but
-    the invalidate half is not (§3.3). *Proposed, not made:* layer-a
-    §5.4.1 would read better if it split the obligation explicitly
-    into a discard half (pre-commit only) and an invalidate half
-    (always). That is a clarification of an existing MUST, and it sits
-    beside the amendment item 14 did make.
-
-11. **`op=meta` had no way to say "I hold a copy that fails
-    verification".** *Made:* the owner ratified the `corrupt=1`
-    response form and its companion receiver rule on 2026-08-28
-    (decisions.md D14); the grammar and the rules live in layer-a
-    §5.6, the receiver half in layer-a §5.5 and — for a copy this
-    store has condemned — in §3.6 and §5 step 10, and what this store
-    answers in §8. The engine holds the flag, the transitions that
-    set and clear it and the `/lost` accounting; the `op=meta`
-    response itself is the `/rpc` surface's, which is the server's
-    and is not built — §8 marks that half where it falls.
-
-12. **A tombstone's cost.** Layer-a §1.5 said a tombstone "occupies a
-    metadata record and nothing else". True here — 256 bytes, because
-    a tombstone holds no extent-map slot (§2.3) — but true by design
-    rather than by nature. *Made:* layer-a §1.5 now says the cost is
-    implementation-dependent and may include a reserved per-object
-    metadata extent.
-
-13. **Layer-a §5.5's multi-request `op=full` stage had no lifetime.**
-    Nothing said when an abandoned stage is released, so a sender that
-    died mid-transfer left the receiver holding staged space forever.
-    *Made:* layer-a §5.5 now requires an owner, a lifetime and a
-    bound, matching §3.6's owner, lifetime and per-fid bound. The
-    process-wide `stagetot` §3.6 argues for is this store's own and
-    is not required of layer-a.
-
-14. **layer-a §5.4.1 forbade the reply order every 9P server
-    actually produces, and prescribed a mechanism this store does not
-    use.** It required "no `Rwrite`, no `Rerror`" before the
-    `Rflush`, which `lib9p` cannot do — a parked `Rflush` is sent from
-    inside the flushed request's own `respond`, after that request's
-    reply is already on the wire, and `reqqueueflush` answers a
-    still-queued request `interrupted` first. It also described
-    `srvrelease`/`srvacquire` and "the per-object lock", which D12 and
-    §7 replaced with a `Reqqueue` pool and no per-object lock at all.
-    *Made:* §5.4.1 now requires `Rflush` and the whole of step 7,
-    permits the flushed request to have been answered first (the
-    client discards that reply), and states the ordering as a property
-    of the queue rather than of a lock. §5.4 step 2 now enters "the
-    object's ordering point" rather than taking a per-object lock, so
-    the contract names no mechanism it also says is optional.
-
-15. **`/lost` names a condemned slot without an `oid=`.** Layer-a
-    §2.2 fixes `oid=` as a field of every `/lost` line, and layer-a
-    §1.2 constrains what an oid may be; an index entry damaged badly
-    enough to be condemned can supply neither. *Not made:* the line
-    carries `slot=<n>` and omits `oid=` (§5 step 10), which is a
-    deviation from a named field rather than an invented oid. Format
-    beyond `oid=` and `kind=` is implementation policy there, so the
-    omission is the smaller of the two departures.
-
-    **`kind=` reads `corrupt` on every line that carries an `oid=`.**
-    §2.2's three values are not three states of one flag. `corrupt`
-    is layer-a §7.5's local verification failure, which is the only
-    one an instance decides by itself; `lost` is §7.5(4)'s "no peer
-    holds a verifying copy", a verdict about what peers hold, and
-    this build has no peer client (§14(18)), so it has not been
-    reached. `diverged` is §1.3's equal key with differing content,
-    and that one HAS been reached: §1.3 and §5.5 put the record on
-    the receiver that applies an `op=full force=1`, which is a
-    verdict about a repair this instance made itself and needs no
-    peer client to make. The engine holds no per-record divergence
-    flag for a line to render — a slot joins the lost list only when
-    it is bad or carries `Icorrupt` (§8), and the one path that sets
-    either on an entry with an oid sets both. *Not made:* an
-    oid-bearing line renders `corrupt` unconditionally and no line
-    reads `diverged` or `lost`; what records a repair is the count in
-    `/status`'s `diverged=` (§14(42)), which §1.3 asks for in the
-    same breath, and the durable line is the open half — it waits on
-    an engine record, since a count kept in the 9P server would not
-    survive the restart the file exists to outlive. A condemned
-    slot's line keeps `kind=lost`, which is §9's wording for it and
-    is §7.5(4)'s meaning with nothing left to ask about: the copy
-    cannot be read at all.
-
-16. **layer-a §5.5 requires the resulting-`csum` check but not that
-    it precede the update.** §5.5 has the receiver "compute its own
-    and MUST fail with `checksum mismatch` if they differ" and fixes
-    no moment for it, so a receiver that commits the operation and
-    then reports the mismatch meets the letter while leaving exactly
-    the divergent state the check exists to prevent — durable, for
-    the next start to replay, with the caller holding an error and no
-    way to know. *Proposed, not made:* §5.5 would say the receiver
-    MUST fail **before the operation becomes durable**. It is a
-    proposal rather than an amendment because it strengthens a
-    receiver obligation on the wire. This store already meets it
-    (§3.8), and D23 marks the timing as this store's implementation
-    policy for as long as §5.5 does not carry it.
-
-17. **"A page MUST be internally consistent" is undefined for
-    `op=list` (layer-a §5.6).** §5.6 requires it of a page and does
-    not say what it means, and a chunked scan must read it one way or
-    the other. *Not made; recorded here as this store's reading:* a
-    page is consistent **per entry** — each entry is rendered whole
-    under one hold of the state lock, so no entry mixes two states of
-    one object — and it is duplicate-free, so it ascends strictly in
-    `oid`. It is **not** a snapshot of the instance at one instant:
-    an object created or deleted while the page is being built may or
-    may not appear in it. What §5.6 tolerates between pages — "a
-    reconcile pass MUST tolerate an object created or deleted between
-    pages" — this store may therefore also do within one. The other
-    reading would cost a hold of the state lock across the whole
-    index, which is the 23 ms §9 measures and the cost the chunking
-    exists to avoid. §9 describes what the scan does.
-
-18. **The object server has no network (layer-a §6.3, §5.5, §5.6).**
-    layer-a has every party poll the monitor's `/map` every `pollms`,
-    and has a primary reach its peers over `/repl` and `/rpc`. This
-    build has neither client. The cluster map is a file named by
-    `-m`, parsed with `mapparse`, adopted once at start-up and never
-    refreshed; there are no peers, so nothing is replicated, no
-    currency check is made and no stale mark is registered. *Not
-    made:* layer-a is unchanged and this is a build that does not yet
-    conform to it. Items 19 to 23, 34 and 35 are the consequences
-    that are visible on the wire. `/repl` and `/rpc` are built, and
-    what is built is the RECEIVING half of both: every operation of
-    §5.5 and §5.6 is answered, and nothing is ever sent, because the
-    sender is the peer client this item is about. Items 41 to 47 are
-    what those two channels decide that layer-a leaves open.
-    `/advert` is built: it renders this instance's own
-    inventory in §7.2's line grammar, live and tomb, for a peer to
-    read. Nothing sends it, because §7.2's sender — and its rate
-    limit — is the peer client this item is about; what is built is
-    the readable half. The 9P client both of the missing clients
-    speak through is built and is in `lib/` (§12, items 57 to 60):
-    what is absent is the poll loop, the map refresh and the
-    operations, not the transport under them.
-
-19. **§6.4 F1's lease fence is inert while the map is static.** F1
-    fences an instance that has not refreshed its map within
-    `leasems`. With no monitor client there is no refresh, so a live
-    lease clock would fence the instance one `leasems` after start
-    and nothing could ever clear it. *Not made:* the server evaluates
-    `fencekind` against the time of its last successful refresh —
-    the start-up adoption — rather than against the monotonic clock,
-    so the lease half can never elapse and `fence=` in `/status`
-    never reads `lease`. F4, the operator fence of `fence on|off`, is
-    live and is what the fenced-verb gate and the object rows' gate
-    are tested against. A refresh loop restores F1 by passing the
-    real clock at that one call site. F3 is not inert in the same
-    way: it asks this instance's own record in that static map, so an
-    instance started under a map that says `up=no` or `status=out`
-    for itself refuses `role=client` object I/O with `down` for as
-    long as it runs (§14(24)).
-
-20. **The msize floor is enforced at `Tattach`, not at `Tversion`.**
-    layer-a §5.5 sizes the forwarded-write payload off the negotiated
-    `msize` and §2.2 reports it in `/status`; the floor this server
-    requires is 8192 + `IOHDRSZ`. `lib9p` answers `Tversion` itself
-    and `Srv` carries no hook for it (9p(2)), so the first point at
-    which a server sees the negotiated size is a request that carries
-    a `Srv*` — `Tattach`. *Not made:* a connection below the floor
-    completes its version negotiation and is refused at attach. The
-    refusal is not a layer-a §2.6 condition, so it carries this
-    server's own prefix (§14(29)). The value is read from
-    `Srv.msize`, which 9p(2) marks implementation-specific; there is
-    no other reader of it.
-
-21. **`future epoch` triggers no map fetch.** §2.1 has an attach at
-    an epoch above the instance's fail `future epoch` and SHOULD
-    trigger an immediate map fetch. *Not made:* the refusal is the
-    whole of what happens, because the map is static (§14(18)). The
-    instance stays at the epoch of the map it was started with, and
-    an operator who wants it higher restarts it with a newer map
-    file.
-
-22. **A map this instance may not adopt is refused at start.** §6.3
-    has an instance reject a map whose epoch regresses or whose
-    `monid` differs from its pin, and report the condition in
-    `/status` as `epochregress=yes` or `monidmismatch=yes`. That
-    reporting assumes a later refresh can still deliver a good map.
-    Here there is no later map. *Not made:* `srvnew` refuses to start
-    on a map `mapadoptable` rejects, naming the flags it set, so the
-    instance never serves under a map it has refused — and
-    `/status`'s two flags therefore always read `no` while the server
-    is running. The identity comes from the same place: layer-a §3.4
-    has the disk carry the identity, so the instance is the map
-    record whose `uuid=` is the superblock's, and a map with no such
-    record is refused too. §14(8)'s geometry check runs over the
-    superblock `superselect` reads before the store is opened.
-
-23. **Four `/status` fields are omitted.** §2.2 makes `epoch=`
-    normative and the rest SHOULD-present. `chunk=` is the smallest
-    peer `msize` less headers; `underrep=`, `strays=` and `marks=`
-    count local objects against the placement, against the peers that
-    hold them and against the stale ledger's marks on this instance.
-    None of the four can be computed without the peers and the
-    reconcile pass §14(18) says are not built, and a zero would be a
-    measurement this instance has not made. *Not made:* they are
-    absent from the file rather than present and wrong. Five fields
-    beyond §2.2's list are present because nothing else reports them:
-    `objsnapopen=`, which §9 makes the server's half of `objsnap=`;
-    the queue pool's `queues=`, `qdepth=`, `qpushed=` and
-    `qdone=`, which §7 asks `/status` to report and which `Reqqueue`
-    does not count for itself; `staged=`, the grains this process has
-    reserved against §3.6's `stagetot`, which §3.6 asks `/status` to
-    report and which is read straight off `Storestat.staged`; and
-    `diverged=`, the count of layer-a §1.3's repairs this process has
-    applied, which §1.3 requires to be
-    "reported in `/status`" without naming a field, so the name is
-    this server's. §14(15) has the rest of that record: the count is
-    in memory and per process, and the durable `/lost kind=diverged`
-    line is the open half. The fifth is `scrubnext=<ms>`, the
-    milliseconds left until the scrub timer's next tick (§8): layer-a
-    §7.5 has the pass run on a schedule and §2.2 names no field for
-    when the next one is due, so an operator would otherwise have to
-    infer it from a `job=scrub` line that has not appeared yet. It
-    says when the schedule will next *look* — a tick that finds a
-    pass already running starts nothing — and it is re-armed at every
-    tick, so it counts down and begins again rather than reaching 0
-    and staying there. It is a **lower bound** on the wall-clock
-    wait and not a deadline: the timer counts its period in nominal
-    ticks rather than off the clock, and every tick that oversleeps
-    — `sleep` is a lower bound on the wait, with nothing bounding it
-    from above — is time the count never charges, so the tick lands
-    at or after the moment the field named and never before. At one
-    per cent of overshoot per tick that is some three and a half
-    hours over a 14-day period. The tombstone reclaim walk's timer
-    counts the same way and drifts the same; it has no field of its
-    own, so its drift shows only as a pass landing late. All of that
-    is *implementation policy*: layer-a §7.5 asks for a pace and
-    names no accuracy, and D26 makes each walk's period policy in as
-    many words. `queues=` is the size of the hash the
-    object ids land in — the ceiling §7 is about — and does not count
-    the one reserved queue an operation that names no object is
-    offloaded to; the other three count every request the pool took
-    on, the reserved queue's included.
-
-24. **§2.1's role matrix has cells §2.1 does not state.** §2.1 grants
-    `/repl`, `/rpc`, `/advert` and object reads to `role=repl`, and
-    `/ctl`, `/rpc`, the status files and read-only `/obj`, `/meta`
-    and `/tombs` to `role=admin`; it says nothing about which roles
-    may reach the rest. *Not made; recorded here as this server's
-    matrix*, which is one table in `srv/tree.c` with a column each
-    for walk, open-for-read and open-for-write:
-
-    - The status files — `/status`, `/map`, `/dirty`, `/stale`,
-      `/tombs`, `/lost`, `/jobs` — are `role=admin` alone, walk
-      included, because that is the only role §2.1 grants them to. A
-      client learns the epoch from the monitor (§6.3), not from here.
-    - `/obj` and `/meta` may be **walked** by every role and **read**
-      — the directory read, which is the enumeration — by
-      `role=admin` alone, which is §2.1's read-only grant said
-      exactly. A client that could not walk through `/obj` could not
-      reach an object at all.
-    - `/ctl` may be walked, opened and written by **every** role, and
-      the gate that refuses is §2.5's per-verb one. §2.5 requires
-      that "a verb issued on a fid whose role does not permit it MUST
-      fail with `permission denied`", which has meaning only if a
-      non-admin fid can hold `/ctl` open and write to it; §2.1's
-      grant of `/ctl` to `role=admin` is that same gate said the
-      other way round, since every row of §2.5's table is `admin`.
-    - `/advert` is `role=repl` alone, read-only, walk included. §2.1
-      grants it to `role=repl` and says nothing about the other two:
-      it is the bulk version advertisement peers reconcile from
-      (§7.2), and what an operator wants of it is in `/dirty` and
-      `/stale`, which are admin-only.
-    - `/obj/<oid>` and `/meta/<oid>` may be walked and opened for
-      reading by every role, and opened for writing — `/obj/<oid>`
-      alone, since §2.2 makes `/meta` read-only — by `role=client`
-      and `role=admin`.
-
-    A matrix by role and file cannot state §2.1's operator rule,
-    which is about the **name**: `role=admin` may create and write
-    reserved `shoal.` ids and no others. Each row therefore carries a
-    gate, run right after the role gate on open, create, remove and
-    wstat, and before the row's cell on read and write — where there
-    is no role gate to run after, 9P having settled the role at the
-    open. A read and a write are gated because §6.4 F1 fences
-    **operations**, and the operator fence F4 can go on while a fid is
-    open: a fid opened before `fence on` would otherwise carry its
-    grant past it. The gate of `/obj`, `/obj/<oid>` and `/meta/<oid>`
-    answers three rules in this order:
-
-    1. §2.1's operator rule: a `role=admin` create, write, remove or
-       wstat of an id that is not a reserved one is `permission
-       denied`. It is first because it reads the fid and the name
-       alone, and neither changes while the fid lives, so no later
-       state can make an operation §2.1 forbids permissible.
-    2. §6.4 F3: `role=client` I/O on an instance whose own map record
-       says `up=no` or `status=out` is `down`. F3 is **live** here,
-       read off the static map (§14(18)), so it is a standing state
-       of the instance rather than one that moves under an open fid;
-       `up=heal` is not in F3's list, and the attach is not gated,
-       since §2.1 names no such refusal for it.
-    3. §6.4 F1 and F4's fence: `fenced`, with the sole exemption §2.1
-       and F1 both name — a `role=admin` **read** of a reserved
-       `shoal.` id, which is what makes §8.6's monitor rebuild
-       executable. §2.1 grants admin *writes* of reserved ids only
-       while unfenced, so the exemption is the read alone.
-
-       A read of the `/obj` or `/meta` **directory** is not fenced
-       either, and that is a ruling rather than a quotation: F1
-       fences "every `role=repl` and `role=admin` read of an object
-       through `/obj` or `/meta`", and a listing is not a read of an
-       object. `/tombs` is the same operator inspection path (§2.2)
-       and F1 does not name it at all, so fencing the listing and not
-       the tombstones would be a distinction with nothing behind it.
-       Every **read** of a row that names an object stays fenced,
-       which is what F1 is for: a deposed primary must not serve an
-       object's bytes. A `Tstat` of `/obj/<oid>` is not one — it
-       serves the length, mtime and qid version §2.3 defines, and
-       runs no gate at all.
-
-    Only the first of those three positions is derivable. Rule 1 is:
-    §2.1's operator rule reads the fid's role and the name alone, and
-    neither changes while the fid lives, so no later state can make an
-    operation §2.1 forbids permissible, and placing it anywhere else
-    would only answer a differently-spelled refusal to an operation
-    that is refused either way. Rules 2 and 3 are a collision of two
-    MUSTs: an instance that is `up=no` or `status=out` for itself
-    **and** fenced owes a `role=client` read both F3's `down` and
-    F1's `fenced`, and layer-a settles neither above the other.
-    *Settled here as implementation policy:* `down` wins. It is the
-    instance's own standing state, read off the map it was started
-    with (§14(18)), while the fence is the one gate an operator moves
-    under an open fid — and the two answers send the client to
-    different places. layer-a §0 classes `fenced` as **retryable**,
-    which a client library must retry with bounded backoff after
-    re-reading the map, and `down` as a **redirect**, which says only
-    that this instance may not serve and has the client re-evaluate
-    placement. F3's condition is standing state that no retry can
-    clear, so `down` is the answer that moves the client to an
-    instance that can serve it; answering `fenced` there would cost it
-    a backoff loop against an instance the map has taken out of
-    service. A conforming implementation may answer `fenced` instead.
-
-    `/repl` and `/rpc` carry a gate of their own, and it is the fence
-    alone: F1 fences "every `/repl` and `/rpc` operation", which is
-    carried here as every open, read and write of those two rows —
-    and the remove and wstat that reach the same gate — rather than
-    the open alone. A `Twalk`, a `Tstat` and a `Tclunk` run no gate,
-    so F1's "every operation" reaches as far as the gate does and no
-    further. The other two rules are not theirs — the operator rule
-    is about an object's name, and F3's `down` is about `role=client`
-    I/O, which neither row admits.
-
-    A `role=client` create of a reserved id is §1.1's `reserved
-    name`, and the create body is what answers it: the gate's
-    operator rule asks about `role=admin` alone, so a client's create
-    passes the gate and is refused on the name below it (§2.1, §2.6).
-
-25. **An attach specifier missing a required attribute answers `bad
-    aname`.** §2.1 makes `epoch` REQUIRED for `role=client` and
-    `peer=` REQUIRED for `role=repl`, and gives the attach no error
-    for their absence; the only attach error it names for the
-    specifier is `bad aname`, for one that is unparseable. *Not
-    made:* an absent required attribute, a repeated attribute, an
-    unknown attribute, an unknown role spelling and a malformed
-    `epoch` are all `bad aname`. The grammar is closed, so an unknown
-    attribute is not ignored the way an unknown map attribute is
-    (§3.1). A `peer=` on a role that does not need it parses and is
-    ignored, because the grammar permits it on any attr list. The
-    order of the attach's refusals is: the specifier, then the msize
-    floor, then the epoch compare, then the `role=repl` membership
-    check.
-
-26. **`fence off` is refused only under a lease fence.** §2.5 listed
-    `fence off` among the verbs that MUST fail `fenced` while the
-    instance is fenced, and §6.4 F4 makes `fence off` the only way to
-    clear an operator fence. Read together they made an operator
-    fence permanent: the verb that clears it was refused because it
-    was in force. *Made:* §2.5 now scopes that refusal to the
-    **lease** fence, which is the fence a deposed instance carries
-    and the one `fence off` MUST NOT clear anyway, so the rule §2.5
-    is protecting survives without F4 becoming one-way.
-    `decisions.md` D25 carries the argument. The refusal itself is
-    unreachable in this build: the lease half of the fence can never
-    be raised while the map is static (§14(19)), so `fence off` always
-    clears the operator fence here. The check that carries the rule is
-    in place and answers `fenced` the moment a refresh loop gives F1 a
-    real clock.
-
-27. **A ctl verb naming a malformed oid answers `bad object
-    name`.** §2.5 answers a known verb with bad arguments `bad ctl`;
-    §2.6 makes `bad object name` the answer to "any operation naming
-    an oid that violates §1.1". *Not made:* the more specific string
-    wins, so `verify` and `drop` — and every later verb that names an
-    object — answer `bad object name` for an id §1.1 forbids and `bad
-    ctl` for every other argument fault, including the wrong number
-    of them. §2.5's error column for `verify` and `drop` lists `bad
-    ctl` and not `bad object name`, so a client reading that column
-    alone would not expect the more specific one.
-
-28. **A multi-element walk cannot carry a §2.6 error.** §2.6 makes
-    `no such object` the answer to a walk of an id nothing holds, and
-    `object deleted` the answer to a walk of a tombstone. 9P answers
-    a walk that failed after its first element with a **partial**
-    `Rwalk` and no error at all, and `lib9p` implements exactly that.
-    *Not made:* a one-element walk from an `/obj` or `/meta` fid —
-    which is what a client library holding such a fid issues, and
-    what an operator's `ls` resolves to — answers §2.6's string; a
-    two-element walk from the root answers a partial `Rwalk`, and the
-    client learns only that the name did not resolve. The rule is
-    9P's and no server can hold both halves at once.
-
-29. **Two local error strings, and what marks them.** §3.7 makes the
-    mapping rule normative — a §2.6 condition answered with §2.6's
-    prefix and nothing else, an internal or device error never
-    beginning with one — and leaves what the server does with an
-    internal string to the server. *Not made; recorded here as this
-    server's policy:* every error that is not a §2.6 condition goes
-    on the wire under the prefix `shoalsrv: `, which shares no prefix
-    with any §2.6 entry, so the marked set stays prefix-free against
-    §2.6's and the rule is visible to a client rather than merely
-    intended. `store closed`, `store condemned: …`, `i/o error`,
-    `stage expired` and the `Eobj:` family are that case. A file or a
-    ctl verb whose content is not built answers the single local
-    string `shoalsrv: not built`, **after** its role gate, its row's
-    gate and the fence, so the gates are complete and testable before
-    the content is. A `Tread` and a `Twrite` have no role gate of
-    their own — 9P settles the role at the open, which is where
-    §2.1's matrix is applied — and the row's gate runs on them as it
-    does on an open (§14(24)). A `Tremove` or a
-    `Twstat` of the `/obj` and `/meta` directories themselves, and of
-    `/repl` and `/rpc` — no cell of any of those rows answers one,
-    which §2.4 does not define — and
-    the ctl verbs `pull`, `push`, `reconcile`, `advert`, `refresh`
-    and `register` answer it today; the status files, the two
-    directories' opens, reads and creates, the object rows entire,
-    the two peer channels' opens, reads and writes, and
-    the other ctl verbs are built and answer their own. A caller sees
-    it only where those gates pass: a `role=admin` create or write of
-    an id that is not reserved never reaches it, because §2.1 makes
-    that `permission denied` (§14(24)), and neither does anything F3
-    or the fence refuses.
-
-    The same marking is what keeps §5.4.1's `interrupted` apart from
-    the device's. A flushed request is answered `interrupted`, the
-    word `reqqueueflush` gives a request it removed from a queue; a
-    device call aborted by a note with no `Tflush` behind it is an
-    error this server did not anticipate like any other, so it is
-    answered `shoalsrv: interrupted`. §7 unwinds both into the whole
-    of step 7 — what the request had staged is discarded either
-    way — but only the queue's flush flag says a request was
-    flushed, and the two answers keep that distinction where a
-    client can see it.
-
-30. **`forget` is background work, which §2.5 does not say it is.**
-    layer-a §2.5 marks `scrub` as starting a job and says nothing of
-    the kind about `forget <iid>`, whose plain reading is that the
-    records are gone when the `Rwrite` comes back. Each record it
-    discards is one `dirtydel`, which is one durable commit (§2.6),
-    and the dirty region holds as many records as the disk was
-    formatted for — so a `forget` answered on the service loop parks
-    that loop for that many commits, and layer-a §5.4.1 requires a
-    `Tflush` to be answerable throughout. It cannot be a queued row
-    either: a queued row's `argv[0]` is an oid the framework hashes,
-    and `forget`'s is an instance id. *Not made:* the verb answers
-    success once the pass is accepted, in §2.5's own words for the
-    verbs that do start work, and `/jobs` carries a `job=forget` line
-    until the records are gone. An operator who reads `/dirty`
-    immediately after the `Rwrite` may still see them. What the verb
-    achieves is the discard alone: §7.1 has it mark the peer
-    `fullsync`, the engine has no setter for that flag, and §9
-    records that nothing clears it and that a peer is registered with
-    it already set — so the coarse half of §7.1's meaning is in force
-    for every peer before the verb runs.
-
-    Being a pass gives `forget` no bound of its own: `scrub` is kept
-    to one pass per index by a flag, but `forget <iid>` names a peer,
-    and a client could write it once per id it can spell — each write
-    a proc holding a dirty snapshot and one of the jobs the shutdown
-    waits on. *Not made:* **twelve passes may run at once**, counted
-    over every verb that starts one — `scrub`, `reclaim` and
-    `forget`, so `job=` at `/jobs` carries one of those three — and a
-    verb that would start a thirteenth is refused with the local
-    `shoalsrv: too many jobs` rather than accepted. So is a pass the
-    reclaim timer would start (§14(39)), which is the one pass no
-    verb asked for. §2.5's error column for these verbs names
-    `fenced` and `bad ctl` and neither covers this, so the refusal is
-    a local string (§14(29)); the number is implementation policy.
-    `/jobs` renders **every** job on the list, which §2.2's "one line
-    per running or queued background job" requires and which the cap
-    bounds the cost of.
-
-    **One line shape for all three passes.** §2.2 fixes one record
-    per job and leaves the fields to the implementation, and the
-    fields here are one set rather than one per verb — so a reader
-    parses one line and a pass's counters are read the same way
-    whichever verb started it. What that costs is fields that stand
-    still: a `job=reclaim` line's `rate=` is the scrubber's pace and
-    the walk reads no grains, and its `bad=`, `skipped=` and
-    `dropped=` stay 0 for the whole run, because the walk verifies
-    nothing, pushes nothing through a queue and discards nothing
-    (§14(31)). `done=`, `total=`, `reclaimable=` and `err=` are the
-    four that move on it. The alternative — a line shape per verb —
-    buys an operator nothing a constant field does not already tell
-    them, and costs every reader of `/jobs` a second parse. Policy,
-    like the rest of the line.
-
-    A pass has no client to answer and this build has no operator log,
-    so a walk that broke off — a failed index read, a failed
-    `dirtydel`, a snapshot that would not open, an object whose grains
-    would not read — reported success by saying nothing. *Not made:* a
-    pass records what it gave up with, and `/jobs` renders it as a
-    trailing **`err=<string>`** on that job's line, present only when
-    there is one and last on the line because the string may hold
-    spaces. §2.2 makes `/jobs`'s format implementation policy beyond
-    its being one record per line, so the field is policy entire. The
-    same record is what says a count on the line is not the whole
-    store's: a reclaim pass cut short leaves `reclaimable=` over a
-    prefix of its snapshot, which is indistinguishable from
-    `reclaimable=` over the whole of it without the mark (§14(31)).
-
-    A **per-object** read failure is a failure of the pass and not the
-    end of it: the scrub records it and walks on, since one object
-    that would not read says nothing about the next and stopping would
-    leave the rest of the index unverified as well. That is the one
-    way a pass reaches the end of its walk carrying an `err=`. An
-    object that has merely **gone** between the index read
-    and the queue is not a failure at all: the walk reads the index
-    outside every queue and its unit is ordered behind whatever that
-    queue held, so a delete or a drop in between is the ordering
-    working. The engine's two answers for such an id — `no such
-    object` and `object deleted` — are told apart from a read failure
-    by the string, and `/jobs` counts them at **`skipped=<n>`**
-    (policy, like the rest of the line).
-
-31. **The scrub's pace is this server's (§8; layer-a §2.5,
-    §7.5).** layer-a §7.5 leaves
-    `scrubdays` and the rate to the implementation and sizes its own
-    example at "a default near 14 days ... ~4 MiB/s on a 4 TB disk".
-    *Not made:* `scrub rate=<n>` is in KiB/s as §2.5 says, the
-    default is 4096 KiB/s so that an operator who sets nothing gets
-    layer-a's own sizing, and the pace is over the bytes hashed —
-    each object charged its own `len` plus a 1 KiB floor, because an
-    object of no bytes still costs a queue push and an index read.
-    `scrub` with neither `start` nor `stop` changes nothing and
-    succeeds; a `start` while a pass runs is accepted and starts
-    nothing, since the job asked for is already running; the two
-    words are read in §2.5's own order and each at most once, so a
-    line that reorders or repeats them is `bad ctl`.
-
-    A `start` while a pass is **stopping** — told to stop and not yet
-    wound down — is refused instead, with the local `shoalsrv: scrub
-    stopping` (§14(29)), because the job asked for is not running and
-    is not going to be: that pass reads the flag between two objects
-    and gives up. *Considered and rejected:* clearing the stop flag so
-    that the pass carries on, which races the pass's own read of it —
-    told before, it walks on; told after, it has already broken off —
-    and a verb whose effect turns on that race cannot be described to
-    a client. The `rate=` on a refused line stands, as it does for the
-    other refusals.
-
-    §9's tombstone reclaim is a pass of its own, on its own timer and
-    under its own verb; §14(39) has the decision and what it costs.
-    What stays here is the walk itself, which is the same walk either
-    way.
-
-    **The walk counts and discards nothing.** layer-a §1.5 licenses a
-    discard only when **all three** of its conditions hold. Two are
-    local and are what the walk tests: condition 2, `tombdays` of
-    retention since the entry's `mtime`, read from the map header
-    (§3.1) because the engine does not hold it; and condition 3, the
-    map epoch strictly above the entry's `wepoch`. Condition 1, full
-    confirmation from every instance in the map whose `status` is not
-    `dead`, is **open**: this build has no outbound peer client
-    (§14(18)), so no instance has confirmed anything and condition 1
-    blocks every discard. §1.5 names discarding on 2 and 3 alone as
-    the first draft's unsound rule and the resurrection hole it
-    leaves — a holder absent since before the delete returns with the
-    live copy, and absence loses arbitration (§1.3). *Not made:* the
-    walk reports instead. `/jobs` carries `reclaimable=<n>`, the
-    tombstones past conditions 2 and 3, which is the number of
-    discards the replication surface will have to confirm; every
-    record stays where it is, and `/tombs` still lists it.
-
-    A reclaim walk that is itself cut short — `reclaim stop`, or the
-    shutdown, read between its entries — has counted a prefix of the
-    snapshot. *Not made:* such a walk records `shoalsrv: stopped`
-    through the
-    same `err=` §14(30) gives a pass that gave up, so `reclaimable=`
-    is read beside an error rather than as the whole store's answer.
-    The count it did reach is left on the line, since a prefix marked
-    as one is worth more to an operator than no number at all. One
-    string covers both causes: what has to be known is that the
-    number is a prefix, not which of the two cut it short. `done=`
-    and `total=` are the walk's own entries and not the index's
-    slots, so a prefix shows there too — but a `done=` short of
-    `total=` is also what a walk still running reads, and the mark is
-    what says the walk is over.
-
-    The walk
-    reads the tombstones through a §9 snapshot of its own and holds it
-    for its whole run, so it occupies one of `objsnapmax`'s slots and
-    `/status`'s `objsnapopen=` counts it: an operator who watches that
-    field climb by one with a `job=reclaim` line at `/jobs` is
-    watching the walk, not a client. When the replication
-    surface lands it adds condition 1 and §1.5's execution — `op=
-    discard` to every confirming instance, this instance's own record
-    removed last — and every discard then goes through that oid's
-    queue, as the scrub's own reads do.
-
-32. **`newmonid` cannot replace a pinned `monid`, and nothing logs
-    it (layer-a §2.5, §6.3).** §2.5 has the verb *replace* this
-    instance's pinned `monid` and MUST log it. The engine's publisher
-    for that value is `monidpin`, which pins a value on a store that
-    has none and refuses a **different** one on a store that has
-    (§2.2); every serving instance has one, since start-up pins the
-    map's. *Not made:* the verb is built as far as that call reaches
-    — the spelling, §2.5's gates, the durable publish and `/status`'s
-    `monid=` — and a value that differs from the pinned one is
-    refused with the engine's own words, which carry no layer-a §2.6
-    prefix. What §2.5 asks for needs a re-pin in `lib/` that does not
-    exist. The log is the second half of the gap: this build has no
-    operator log at all, so the record of the verb is the change to
-    `/status`'s `monid=`.
-
-33. **A directory read's cursor is the server's, behind lib9p's own
-    offset guard (§9).** §9 addresses a snapshot's entries by
-    position so that a server can map a `Tread` offset onto an entry
-    and restart from 0 on a re-read. lib9p's `dirread9p` cannot do
-    that here: it regenerates entry *n* per `Tread` from the
-    generator's index, and §9's two *gone* conditions mean the *n*'th
-    entry is not the entry it was, so a listing addressed by entry
-    number would skip or repeat around a discarded one. *Not made:*
-    the `/obj` and `/meta` rows carry their own (offset, position)
-    pair on the fid. lib9p refuses a directory read at an offset that
-    is neither 0 nor where the fid left off before the row's read
-    cell is reached (`/sys/src/lib9p/srv.c`'s `bad offset`, against
-    its own `Fid.diroffset`), so the cursor's own refusal is behind
-    that guard on the wire — reachable only where the two can
-    disagree, which is a read this server answered `interrupted`
-    after it had advanced the cursor. The cursor keeps the offset the
-    previous read started at and rewinds to it for exactly that case.
-
-34. **The write path with no peers: one placement member acks alone,
-    and any other member is `degraded`.** layer-a §5.4 step 4 sends
-    the operation to every acker and step 5 resolves the ack set;
-    §14(18) leaves this build with no peer client, so nothing is ever
-    sent. *Not made; recorded here as what the server does:* `M` —
-    every member of `P(o)` other than this instance that has not
-    durably committed the update — is computed from the map and is
-    every other member there is. With `replicas=1`, or wherever
-    placement yields this instance alone, `M` is empty and step 5's
-    fast path commits: the write is acked on one disk, which is what
-    `mincopies=1` licenses. With any other member in `P(o)`, `k` is 1
-    and step 5a owes a durable stale mark at the monitor **before**
-    the primary may proceed; there is no monitor client, so that
-    round trip cannot be made and step 5a's own rule sends the
-    operation to step 7 — `degraded` (§6.5), whatever `mincopies`
-    says. A placement with any member other than this instance
-    therefore refuses every client write, create, truncate and remove
-    until the monitor client exists: liveness is not consulted, so a
-    mirror whose peer is `up=no` and a healthy `replicas=2` pair are
-    refused alike. Reads are unaffected, not being on that path. T1
-    maps use `replicas=1` for that reason.
-
-    The four client mutations take that path; an operator's write of
-    a reserved `shoal.` id (§2.1) does not, being §8.6's rebuild path
-    and not §5.4's client write. §2.4's `create` is the one of the
-    four that stages nothing on its fid: the fid it is issued on is a
-    directory fid whose state is the enumeration's until the create
-    succeeds, so the key it chooses travels to the one engine call
-    that publishes it and no stage of it exists for step 7 to find.
-
-    **A `Tcreate` and a `Topen` CAN be pipelined on one `/obj` fid,
-    and the cells refuse the second.** `lib9p` refuses each of them on
-    an open fid from `Fid.omode`, which its `ropen` sets only once the
-    open has answered; this server offloads the `/obj` open to a
-    queue, so a `Tcreate` sent behind a `Topen` on the same fid — or a
-    `Topen` sent behind a `Tcreate` — passes that guard and both cells
-    run, on two queue procs at once. Accepting both would move the fid
-    to the created object *and* install a listing's snapshot on it,
-    and `lib9p` would then write the loser's `qid` and mode over the
-    winner's. *Not made; recorded here as what the server does:* the
-    create cell refuses a fid an open has already answered on, a fid
-    that holds a listing's state and a fid another create is moving,
-    and the open cell refuses to install over a fid a create has moved
-    or is moving; both answer `lib9p`'s own `9P protocol botch`, which
-    is the string `lib9p` answers when it *can* see the conflict, so a
-    client cannot tell the two refusals apart. The create claims the
-    fid before its first engine call and the open tests that claim
-    under the lock it installs under, so exactly one of the two wins
-    whichever way the procs interleave; an open that arrives while a
-    create that then fails holds the claim is refused too, which is
-    the same client that pipelined the pair. A create that succeeds
-    gives the directory fid's snapshot back through `srvfidgive` — the
-    fid's own hooks, run before the fid is the object's — and a create
-    that fails leaves the fid holding what it held.
-
-    A second `Topen` is not that case and is not refused: it leaves
-    the fid a directory fid, and the open cell's own give-back is
-    what releases the first open's snapshot before the second's is
-    installed. That give-back is why the create reads `Fid.omode` too
-    and not the fid's state alone: it runs outside the fid's state
-    lock, so a second open leaves the fid holding nothing between the
-    give-back and the install, and a fid with an empty state slot and
-    no create moving it is what a create sees whether it arrived
-    first or third. `Fid.omode` is set once an open on that fid has
-    answered, so it is what tells the third message from the first —
-    `lib9p`'s own guard, read one message later than `lib9p` reads
-    it, which is what offloading the open costs this row.
-
-35. **No currency check is made, so `cur=` is 0 and `ready=` is
-    `no`.** layer-a §5.1 serves a `role=client` read only from an
-    instance that is (a) the serving primary, (b) past the handoff
-    grace and (c) current for the object, and §5.4 step 1 asks the
-    same of a write. A currency check is `op=meta` to every witness
-    (§5.2), which needs the peer client §14(18) says is not built.
-    *Not made:* clause (a) is computed from the static map and IS
-    enforced — a `role=client` operation on an object this instance
-    is not the serving primary for answers `not primary: <iid>`,
-    §2.6's own detail form — and clauses (b) and (c) are not
-    evaluated at all. The instance serves the copy it holds. So
-    `/meta`'s `cur=` reads 0 for every object, which is the value
-    §2.4 provides for ("or `0`"), and `ready=` reads `no`: an
-    instance that has completed no check is not ready under (c), and
-    the field is advisory. The two are the same fact said twice, and
-    both become live with the first peer client.
-
-    `/meta`'s two computed fields have an empty case §2.4 does not
-    spell. A map in which no node places at all leaves `P(o)` empty,
-    and one in which no member of `P(o)` is `up` has no serving
-    primary (§4.3) — `object unavailable` to a client, and still a
-    line an operator may read. *Not made:* `placement=` and
-    `primary=` render `-` there, because §0 makes the record one
-    `attr=value` line and an attribute with no value at all is not
-    one. A `-` names no instance: §3.3's node names carry no `.`, so
-    every iid has one.
-
-    §5.2's own escape hatch is unreachable here for the same reason.
-    Clause 2 has an instance that does not hold the `E−1` map either
-    fetch `/maps/<E−1>` from the monitor or substitute every instance
-    with `status` ∈ {new,in,out}; clause 4 and the skip rule take no
-    substitute at all. That fetch is the **server's** obligation and
-    not the map library's — `mapwitness` (D22) answers on the maps it
-    is handed and substitutes for clause 2 alone — and with no
-    monitor client there is no fetch. Were a check made here it would
-    evaluate clause 4 on `P(o)` at `E` alone, which is what §5.2
-    prescribes when the `E−1` map is absent.
-
-36. **§2.4's "a write on a fid opened `OREAD`" cannot be answered
-    `bad open mode`.** §2.4 makes that refusal a MUST. `lib9p`
-    answers a `Twrite` on a fid whose `omode` is not `OWRITE` or
-    `ORDWR` itself, with its own `9P protocol botch`, before
-    `Srv.write` is reached (`/sys/src/lib9p/srv.c`, `swrite`), so no
-    server built on `lib9p` can hold this half of the rule. *Not
-    made:* the client is told the same thing in `lib9p`'s words. The
-    rest of §2.4's mode rules are the row's own and are answered as
-    §2.4 spells them: `ORCLOSE` and any mode that is not `OREAD`,
-    `OWRITE` or `ORDWR` with or without `OTRUNC` are `bad open
-    mode`, and `DMDIR`, `DMAPPEND`, `DMEXCL` and `DMTMP` on a create
-    are `bad create mode`. This is §14(28)'s shape: a rule 9P's own
-    layer answers first.
-
-37. **The per-fid stage bound shortens a client write rather than
-    refusing it.** §3.6 bounds one `/repl` fid to `stagemax` staged
-    grains and fails a chunk that would exceed it with `disk full`.
-    A client `Twrite` is not a chunk: §2.4 lets a server answer a
-    **short write** and requires clients to loop, and §5.5 makes that
-    how a primary bounds one operation to what fits one peer message.
-    *Not made; recorded here as this server's policy:* one accepted
-    write covers at most `stagemax` checksum blocks and is answered
-    short at that boundary, so the bound is back-pressure and not a
-    refusal. `disk full` is still what a fid that already holds a
-    stage is told — one stage to a fid, which is §14(42)'s refusal —
-    and that is the replication surface's case, where a chunk's
-    offset is the sender's and shortening would publish a hole.
-
-    **The quantity bounded is not §3.6's.** §3.6's `stagemax` bounds
-    the grains a `/repl` fid holds RESERVED, and a client `Twrite`
-    reserves none: it stages the key §5.4 step 3 chose and commits
-    from the request's own buffer, so the stage of a client write
-    holds no grain at all. What the 9P server bounds with that same
-    configured number is the count of **checksum blocks one accepted
-    write may cover** — its own policy, named as such, sharing the
-    value because the two bound the same appetite for one operation.
-    The process-wide `stagetot` bounds reservations and is the
-    engine's, enforced in the store over the handles `stageopen`
-    makes; it became live with the `/repl` surface (§5.5), whose
-    stages reserve, and `/status` carries a `staged=<grains>` row
-    read straight off `Storestat.staged`. Over a `/repl` fid the
-    grain bound is the ENGINE's to enforce, per handle and over the
-    whole of one transfer; one handle to a fid is what makes that
-    §3.6's per-fid bound, and the 9P server keeps no count beside it.
-    §14(42) has that and the one chunk the server weighs itself.
-
-    **Which string a client sees when its staged update goes.** A
-    `Twrite` whose own request was flushed is answered `interrupted`
-    (§14(14)). One that finds its stage gone for any other reason —
-    step 7 for a *different* request on the same fid, or the idle
-    sweep — is answered this server's own
-    `shoalsrv: staged update discarded`, which carries no §2.6 prefix
-    because nothing §2.6 names has happened: the update was neither
-    applied nor refused on its merits, and the client retries. The
-    engine's `stage expired` is the same condition said to the other
-    kind of owner — a `/repl` sender CONTINUING a transfer whose
-    earlier chunks are gone (§3.6) — and a client operation continues
-    nothing, so the two never reach one caller.
-
-38. **A `Twstat` that sets a field other than `length` carries no
-    §2.6 string.** §2.4 requires every other settable field to be
-    rejected and names a condition for one of them alone —
-    `no rename` for `name`. Nothing in §2.6 fits `mode`, `mtime`,
-    `atime`, `uid`, `gid` or `muid`, nor the `type` and `dev` that
-    `stat`(5) makes don't-touch on every `Twstat`. *Not made:* the
-    rename is `no rename` and the rest are refused with this server's
-    own `shoalsrv: only length may be set` (§14(29)); a request that
-    carries a `type` or a `dev` is asking for something this server
-    will not do, not naming a field to ignore. `qid` is the third
-    don't-touch field and is not this row's to refuse: `lib9p`
-    answers a `Twstat` whose `qid` differs from the fid's own with
-    its own string before `Srv.wstat` is reached
-    (`/sys/src/lib9p/srv.c`, `swstat`), which is §14(28)'s shape
-    again, and a `qid` equal to the fid's sets nothing. A `Twstat`
-    that sets nothing at all is 9P's own sync of a fid and succeeds,
-    changing nothing.
-
-39. **The tombstone reclaim walk is a job of its own, with a verb
-    and a timer (§9; layer-a §2.5, §1.5).** D26 tied the walk to the
-    end of a `scrub` pass so that §2.5's ctl grammar would not have
-    to change. That couples a walk measured in seconds to a pass
-    layer-a §7.5 itself sizes at "a default near 14 days": a mass
-    delete's space is reported only after a whole scrub, a `scrub
-    stop` forfeits the walk with the pass that carried it, and no
-    tier below a full pass can exercise it at all. *Made:* layer-a
-    §2.5 carries a `reclaim [start|stop]` row, admin, with `start` in
-    the fenced set, and the walk is a background job like the other
-    two — `jobstart`, a `job=reclaim` line at `/jobs` with its
-    `reclaimable=` and its `err=`, the same twelve-pass cap
-    (§14(30)), the same stop mark and the same duty to test the
-    shutdown between entries. D26 carries the decision and the wire
-    change it is.
-
-    **`start` is fenced and `stop` is not.** §2.5's fenced set is
-    "every verb that mutates data or replication state" and the walk a
-    `start` asks for will: the discard is what it is a walk for, and a
-    fenced instance is one whose map may be stale — which is the map
-    `tombdays` and the epoch are read from. `start` is fenced today,
-    while it only counts, so that the set does not have to change
-    under a client when condition 1 becomes answerable. `stop` mutates
-    nothing — it raises a flag a running walk reads between two
-    entries — and an instance just fenced is where an operator most
-    wants the walk it started stopped, so it is answered while fenced
-    as `scrub stop` is. layer-a §2.5's fenced set names the two forms
-    apart for that reason, and the ctl row here is outside the set
-    with the gate for `start` in the verb's own body, which is how
-    `fence off`'s carve-out is built (§14(26)).
-
-    **The timer, and its period.** A pass runs every `tombdays`/2,
-    which is layer-a §8.3's own cadence for the `bump` that makes
-    §1.5's condition 3 reachable: the walk waits on the epoch moving
-    past each tombstone's `wepoch`, so looking oftener than the epoch
-    moves asks a question whose answer cannot have changed. The
-    period is **implementation policy**, and so is the floor under
-    it: a map may carry `tombdays=0` — the cutoff is then the present
-    (§14(31)) — and `tombdays`/2 is then no period at all, so the
-    timer is floored at twelve hours, which is what the shortest
-    non-zero retention a map can carry gives. The first pass comes
-    one period after start-up rather than at it, so that an instance
-    restarted often does not walk its index at every start.
-
-    **What the verb does not do, and how `scrub` reads the same
-    way.** `reclaim stop` stops the pass that is running; it does not
-    turn the timer off, and the next tick starts a pass as a `reclaim
-    start` would. §2.5's form has two words and neither names a
-    schedule, and an operator who wants the walk off for good has no
-    verb for it — which costs a walk of the tombstone snapshot per
-    period and no durable change, since the walk discards nothing.
-
-    `scrub` reads exactly that way, and now for the same reason
-    rather than by accident: the scrub has a schedule of its own (§8)
-    and `scrub stop` stops the pass that is running, leaving the next
-    tick to start another, while `scrub start` asks for a pass now
-    and leaves the timer where it was. *Considered and rejected:* a
-    `stop` that holds the schedule until the next `start`, which is
-    the other reading of two words that name no schedule. It makes
-    `stop` a durable mode change spelled like a cancellation, leaves
-    an instance silently unscrubbed with nothing in `/status` or
-    `/jobs` to say so — layer-a §7.5 has the pass run continuously,
-    so an instance that has quietly stopped is one that has stopped
-    meeting §7.5 — and gives the two verbs different meanings for one
-    word. An operator who wants the scrub cheap has `scrub rate=`;
-    one who wants it off has `-d` and a number of days. The timer is
-    not gated by the fence either: it starts no discard while
-    condition 1 is unanswerable, and what the fence governs is
-    `start`, which is the surface §2.5 has.
-
-    **What it is not.** The timer proc holds none of §9's background
-    jobs, because it makes no engine call — the pass it starts holds
-    one for its own run — so the shutdown waits for the proc
-    separately and before the jobs, since it is one of the two things
-    that could still start one. The other is the scrub's own timer,
-    which is this one's twin: layer-a §7.5's "continuously" is built
-    the same way, and §8 has its period, its first pass and what a
-    tick landing on a running pass does. That schedule is §7.5
-    implemented rather than a deviation, so it has no item of its
-    own; what is policy about it — the period, the flag over it, and
-    that the first pass comes one period in — is recorded there and
-    in §14(23) for the field that reports it.
-
-40. **A `Tread` of `/repl` is end of data.** §5.5 defines no read of
-    the channel: it is one-way, and the reply to an operation is the
-    `Rwrite` that carries it. §2.1 still grants `role=repl` read
-    access to the row, so a fid opened `ORDWR` — which a sender that
-    treats both channels alike will open — can be read. *Not made;
-    recorded here as what the server does:* the row fills a read cell
-    that answers count 0. The alternative is a row with no read cell,
-    which answers `shoalsrv: not built` (§14(29)) — and that would be
-    a lie about a file that is built, on an operation that has
-    nothing to return rather than nothing to run.
-
-41. **§5.6's two rules about a second `Twrite` compose, and what
-    "destroyed" means for a response already read.** §5.6 says "a
-    second `Twrite` before the response is read MUST fail with `bad
-    ctl`" and, four paragraphs on, "a buffered response is destroyed
-    by the next `Twrite` on that fid and by the `Tclunk`, and by
-    nothing else". These do not contradict each other: the first
-    governs a response **nobody has read**, the second one that
-    **has** been, and between them they cover every `Twrite` a fid
-    can take. *Not made; recorded here as this server's reading of
-    the composition, which is what it implements:* a `Twrite` while a
-    request is outstanding, or while a prepared response is still
-    undelivered, is `bad ctl`; a `Twrite` after the delivery throws
-    the bytes away and takes the fid for the next exchange; and a
-    `Tread` after the delivery answers count 0, which is §5.6's own
-    rule and what makes a delivered response invisible rather than
-    absent. Destroying an invisible response changes nothing a caller
-    can observe, so the second rule is redundant rather than dead:
-    what it settles is that the server MAY stop holding the bytes,
-    and where the fid's memory goes back. This server holds them from
-    the delivery until that next `Twrite` or the `Tclunk` and no
-    longer.
-
-42. **One `op=full` transfer to a `/repl` fid at a time, and the
-    per-fid bound is charged per chunk.** §3.6 has a stage handle
-    "created by the first chunk of an `op=full` for an object on a
-    `/repl` fid" and owned by that fid, which does not say how many
-    objects one fid may have in flight; the per-fid state this server
-    keeps is a single slot. *Not made; recorded here as what the
-    server does:* a chunk naming a second object while a transfer is
-    staged is refused `disk full`, and a sender that wants two
-    transfers at once opens two fids — which §5.5 already has it do
-    per peer and which costs nothing. `disk full` is a pick from
-    layer-a §2.6's set and not a refusal §3.6 defines for this:
-    what §3.6 and §5.5 bound is the SPACE a fid may hold staged, and
-    neither addresses how many transfers may be in flight on one, so
-    §2.6 has no string that names this refusal exactly. `disk full`
-    is the nearest of the set: what it tells a sender to do — stop
-    pushing here and come back, or come back on another fid — is
-    what this refusal wants from it, and the alternative, `bad ctl`,
-    would blame a header that is well formed.
-
-    That single slot is also what makes §3.6's per-**fid** grain
-    bound the engine's per-**handle** one: the store charges
-    `stagemax` against the handle, grain by grain, and refuses the
-    chunk that would pass it with `disk full`, so with one handle to
-    a fid the two are the same bound. The 9P server keeps no count
-    beside it, with one exception it cannot avoid: the opening chunk
-    of a transfer arrives before any handle exists to charge, so the
-    server weighs that chunk's own grains against `stagemax` itself
-    and answers `disk full` when they already exceed it. Every later
-    chunk is the engine's to charge. `stagetot` and `/status`'s
-    `staged=` report the same reservations across the process.
-
-    **What a `force=1` repair records.** §5.5 has a receiver that
-    applies one record the event in `/lost` as a divergence, and §1.3
-    adds "reported in `/status`". *Not made; recorded here as what the
-    server does:* the receiver counts it, at `final=1`, when `force=1`
-    was applied over a copy it holds at an **equal** key whose `csum`
-    differs from the one the operation leaves. An equal key with an
-    equal `csum` repairs nothing, and a lower local key is an ordinary
-    heal that needs no `force` at all; neither is §1.3's case. Nor is
-    a push over a copy that fails local verification, which
-    contributes no key to be equal to (D14) and is §7.5(3)'s
-    reconcile. The count is in memory and per process, rendered as
-    `/status`'s `diverged=`; the durable `/lost kind=diverged` line is
-    the open half, and §14(15) says what it waits on.
-
-43. **`stage expired` is answered once, and the refusal is what takes
-    the dead stage out of the slot.** §3.6 has the idle sweep mark a
-    stage expired and leave the memory to the fid's clunk, and
-    refuses "a chunk or a `final=1` on an expired stage" with `stage
-    expired` — telling the owner to discard it and start over, which
-    is free. A dead stage left in the slot would refuse that restart
-    with the same string for as long as the fid lived. *Not made;
-    recorded here as what the server does:* the chunk that is told
-    `stage expired` takes the dead stage out of the slot, so the next
-    chunk on that fid starts a fresh transfer. A sender that had
-    pipelined chunks behind the refused one therefore starts its next
-    transfer part-way through the object; the resulting-`csum` check
-    at `final=1` is what refuses that transfer, so the cost is one
-    wasted round and never a published object with holes in it. A
-    chunk whose engine write FAILED is not this case and leaves the
-    stage where it is: §3.6 names the triggers for a stage whose
-    `final=1` has not been attempted "and for no other", so such a
-    transfer ends with the fid's clunk or with a `final=1`.
-
-    **One refusal leaves the slot where it is: one over a stage
-    another handler is inside a step on.** That handler is what clears
-    it a moment later, and the next chunk on the fid still starts
-    fresh because that clearing runs before it. Which step of the
-    handler clears it depends on what the chunk still owes. For a
-    chunk in the middle of a transfer it is the look its engine write
-    returns to. For a `final=1` chunk whose write went through the
-    look keeps the mark set, because that chunk holds the stage across
-    the arbitration and the commit, and the give-back behind the look
-    is what clears it — unless the stage was already dead when that
-    look ran, in which case the look answers `stage expired` and
-    clears the mark itself, like any other chunk's ((44)). A `final=1`
-    chunk whose write FAILED asks for no mark to be kept either: its
-    look clears the mark and leaves the stage in the slot for a later
-    chunk or the fid's clunk, which is the paragraph above. For
-    the chunk that OPENS a transfer there is no look at all in the
-    window this exception covers — it runs between the stage and the
-    handle — so what clears it is the give-back behind an arm that
-    finds the stage already gone. What the exception protects is the
-    handler in the middle: a refusal that took the slot would free the
-    handle under the engine call it is an argument of, or free the
-    stage itself under the arm that is about to store that handle in
-    it. `busy` is what says a handler is inside a step, and it is set
-    from the moment the stage is made and not from the moment it holds
-    a handle — the opening chunk is inside such a step too, and what a
-    slot taken from under it strands is the reservation its handle was
-    about to be stored in. (44) is the same rule said to the flush
-    hook, which meets such a stage from the other side.
-
-44. **The flush hook leaves the engine handle of a stage a chunk is
-    inside.** layer-a §5.4.1 step 7 discards what the flushed fid
-    staged, and the hook does it by stripping the handle and parking
-    it for the drain to release (§3.6). A `/repl` chunk passes that
-    same handle to `stagewrite`, so a park made while the call is in
-    flight is a discard made under it. *Not made; recorded here as
-    what the server does:* the hook marks such a stage dead and
-    leaves the handle alone, and that chunk releases it itself, on a
-    queue proc holding no lock, which is where an engine call belongs.
-    For a chunk that is not the last, the release is the look it takes
-    when its call returns, which finds the stage dead and answers
-    `stage expired`. A `final=1` chunk that gets PAST that look is
-    still inside its step: it goes on to arbitrate and commit through
-    the same handle, so the look keeps `busy` set, the give-back that
-    consumes the handle is the release, and its outcome is the
-    commit's rather than `stage expired`, because what step 7 discards
-    is the fid's stage and this one's last step is already under way.
-    Which side of the look step 7 lands on is what decides that. The
-    look answers on whether the stage is still the fid's and still
-    live *before* it consults the mark it was asked to keep, so a
-    `final=1` chunk step 7 reached while its engine write was in
-    flight is answered `stage expired` there like any other, clears
-    the mark and gives the stage back at the look. The kept mark buys
-    the window after the look, not the one before it.
-
-    The hook's own guard is `busy` **and** a handle to leave alone.
-    `busy` is what says a handler is inside a step on the stage, and
-    it is also what holds the idle sweep off (§3.6) — but this rule is
-    about the one call the hook may not make, and a stage with no
-    handle offers none to make: the hook strips such a stage as it
-    strips any other, and the give-back its owner is on its way to
-    finds nothing left to release. That is what keeps the opening
-    chunk's window, where the stage is busy and `g` is still nil, out
-    of this clause and inside (43)'s, which is on the slot. A client
-    stage holds a key and no handle, so none of this changes what step
-    7 does to one.
-
-45. **What the header grammar refuses, beyond what §5.5 spells.**
-    §5.5 and §5.6 give each operation a fixed set of attributes and
-    make a malformed header `bad ctl`, without saying what makes one.
-    *Not made; recorded here as this server's grammar:* an attribute
-    the operation does not define, a repeated attribute, a missing
-    required one, a `u64` that is not decimal digits, a `csum` or
-    `dcsum` of the wrong length, a header line longer than 1024
-    bytes, and a payload whose length is not the header's `n=` are
-    each `bad ctl`; an `oid=` or `after=` outside §1.1's bound is
-    `bad object name`, which §2.6 makes the answer to "any operation
-    naming an oid that violates §1.1" and which §14(27) already
-    prefers on the ctl path. A `len=` or `force=` that differs from
-    the transfer's own is `bad ctl` too: §5.5 makes both identical on
-    every chunk, so a chunk that disagrees is a header a conforming
-    sender cannot send. A delta operation naming an id this receiver
-    holds no record of is `out of sequence` and not `no such
-    object`: §5.3's rule is that the local committed key equals
-    `(pwepoch, pver)`, and an absent id has no key to equal — the
-    sender re-reads `op=meta` and pushes an `op=full`, which is the
-    operation for a receiver that holds nothing.
-
-    **One refusal on these paths is outside §5.5's table.** A delta
-    operation whose `(pwepoch, pver)` is exactly the key of a
-    TOMBSTONE passes §5.3's predecessor rule — a tombstone is a
-    record and carries a key — and reaches the engine, which answers
-    `object deleted`. §5.5's receiver rules offer a delta only `out
-    of sequence` and `stale version`. *Not made:* the string is the
-    right one and comes from §2.6's set. The id has a record, the
-    sender's predecessor did match it, and what stops the operation
-    is that the record is a tombstone — which is what `object
-    deleted` says and what neither of §5.5's two would.
-
-    **The split is more lenient than §5.5 spells.** The header line
-    is broken into fields by `tokenize`(2), so tabs and carriage
-    returns separate fields exactly as blanks do — a header written
-    with CRLF line endings parses, the `\r` falling to the rule that
-    eats the blanks — and a value may be quoted rc-style, with
-    `oid='a b'` reaching the field as `a b`. *Not made; recorded here
-    as what the grammar accepts:* the leniency is in the split alone.
-    Every value is validated after it, so a quoted oid with a blank
-    in it is still `bad object name` and a quoted `ver` that is not
-    decimal digits is still `bad ctl`; a sender that writes §5.5's
-    grammar exactly never reaches any of it.
-
-46. **What `op=list` and `op=get` clamp, and what they refuse.** §5.6
-    makes `op=list`'s `n=` a maximum the server MUST clamp to the
-    negotiated `msize` less `IOHDRSZ`, and says `op=get`'s `n` "MUST
-    fit the negotiated `msize`" without naming an error. *Not made;
-    recorded here as what the server does:* `op=list` answers at most
-    256 lines, and 64 when `n=` is absent, before the `msize` clamp
-    applies at all; a line that would cross the budget is dropped
-    whole rather than truncated, `more=1` says so, and the next page
-    re-renders it after `after=<the last oid sent>`. Nothing is held
-    between pages: each is a fresh scan of the index, run on the
-    reserved queue and taking the engine's state lock a chunk at a
-    time (§9), so a SEQUENCE of pages is no more a snapshot than one
-    page is (§14(17)) — the index may move under a pager, which is
-    what §5.6 has a reconcile pass tolerate. An `n=0` answers
-    `lines=0 more=1`, a page of nothing being unable to say the
-    inventory is over. An `op=get` whose `n` does not fit one `Tread`
-    of the negotiated `msize` is refused `bad ctl` rather than
-    shortened: the response is a line plus exactly `n` bytes
-    delivered by exactly one `Tread`, so a shortened answer is one
-    the caller cannot tell from the end of the object. The response's
-    own `n=` IS short at that end, which is §4's clamp and what the
-    caller reads the field for.
-
-    Two corners of the same two rules. A page whose FIRST line alone
-    crosses the budget answers `lines=0 more=1`, which a pager cannot
-    advance past — it is the same answer `n=0` gets, and it is a
-    standstill rather than an error. It is unreachable here: the
-    smallest `msize` an attach may negotiate is `Msizemin`, 8192 plus
-    `IOHDRSZ`, and an advert line over a 128-byte oid is about 300
-    bytes, so the budget holds twenty of the longest line this store
-    can render. And a `Tread` that offers less than the response is
-    long takes what it offered and leaves the rest: the response is
-    marked delivered, so the next `Tread` is the end of data.
-    §5.6's "MUST offer at least the negotiated `msize` less
-    `IOHDRSZ`" is the CALLER's obligation, and this is what breaking
-    it costs — the server neither refuses the short read nor holds
-    the remainder for a second one, because a response is delivered
-    by exactly one `Tread` and a held remainder would be a second
-    lifetime for this fid's state to carry.
-
-47. **§5.5's ordering rules are the sender's, and the receiver
-    refuses neither.** §5.5 allows "at most one outstanding operation
-    per object per `/repl` fid" and, in the same breath, lets
-    `op=full` chunks for one object be pipelined. A receiver that
-    refused a second outstanding operation would refuse what the
-    second rule licenses. *Not made; recorded here as what the server
-    does:* nothing on the receiving side counts outstanding
-    operations. What the receiver owes is that two operations naming
-    one object are ORDERED, and §7's pool is that — both hash to the
-    same queue and run one after the other — so a sender that breaks
-    the rule has its own operations serialised in arrival order
-    rather than refused.
-
-48. **The adopted map is read through a refcounted snapshot, and it
-    can be swapped under a running server (§7; layer-a §6.3, §5.4).**
-    Item 18 has the map adopted once at start-up and never refreshed,
-    and the fields that held it — the text, the parse and a bare
-    `Cinst*` into the parse's instance array — were under no lock at
-    all, which is sound only for as long as nothing ever replaces
-    them. The refresh loop item 18 names as its open half would
-    replace them under perhaps fifty readers spread across the
-    attach, the write path, the ctl verbs, the two peer channels, the
-    status files and the reclaim walk, and freeing the old parse
-    would invalidate every one of them mid-request. *Not made; this
-    is the server's own memory discipline, and it is implementation
-    policy:* nothing here is on the wire or on the disk, and a
-    conforming implementation may hold its map any way that gives a
-    request one map.
-
-    What the server does today. The map lives in an **immutable
-    snapshot** — the adopted bytes, the `Cmap` they parsed to, and
-    this instance's own record resolved inside that `Cmap` — behind a
-    reference count. A reader takes a reference, reads, and gives it
-    back; a swap publishes a new snapshot and gives the old one's
-    installed reference back, so the old snapshot is freed by
-    whichever reader lets go of it last. The lock over all of this is
-    a **leaf** in §7's order: it is a spin `Lock` held across a
-    pointer copy and an integer, never across an engine call, a
-    device access, a park or another lock, and no lock is taken under
-    it — §7 rules 1 and 2, on the one structure in the 9P server that
-    every other structure's readers touch.
-
-    A **hold is not a lock**. It blocks no swap and excludes no other
-    reader; all it does is keep that snapshot's memory alive. So a
-    reader may hold one across an engine call and across one of
-    §13's `-X` hold points, which is what makes the rule below
-    affordable: a queued object operation holds one from the head of
-    its handler to the last exit of that handler's body, a render
-    holds one for the whole of what it renders, and a pass or a timer
-    tick takes one per pass or per tick rather than per read — the
-    reclaim pass copies the two values it judges by out of one
-    snapshot and lets go before the walk begins, which is the same
-    guarantee for a shorter hold. What a swap guarantees a reader is
-    therefore that its own map does not move: the epoch, the
-    placement and the `self` a placement member is compared against
-    are one map's, and a pointer into that map's instance array stays
-    live for exactly as long as the hold that answered it.
-
-    **The epoch a write is keyed with is the epoch it was admitted
-    under.** It is read once, at layer-a §5.4 step 3's stage, carried
-    in the stage to the engine call that commits (`/meta`'s
-    `wepoch=`), and never re-read; a create, which §14(10) gives no
-    stage, stamps the epoch of the same snapshot its admission used.
-    A swap landing between admission and commit — including one
-    landing while the request is parked — therefore produces a commit
-    stamped with the OLD epoch, and the next operation on that object
-    takes the new one, because its own admission does. The
-    alternative, re-reading at the commit, would let one request be
-    admitted under one epoch's placement and write under another's,
-    which is precisely the split the epoch exists to detect.
-
-    **`/map` renders one snapshot's text entire**, so the file is
-    never a mix of two maps, and `/status`'s `status=` and `up=` are
-    one record's pair.
-
-    **A hold never spans the reply.** Every hold above ends before
-    the `respond` that answers the message it was taken for: a queued
-    handler's body returns its answer and the wrapper gives the
-    snapshot back before it responds, a render gives it back before
-    it returns, and the readers on the service loop get and put
-    strictly before they answer. The reason is that the reply is
-    where lib9p counts the request complete — inside `respond`, and
-    before the reply is even written — and where it then releases the
-    service, which is what §13's drain converges on and what freeing
-    the context waits for. A hold outliving a respond would therefore
-    be a hold outliving the context: the shutdown's own put would
-    leak the snapshot it was meant to free, and the holder's put
-    would take the lock and decrement the count on freed memory.
-
-    Where one 9P message is two readers, it may read two maps. Four
-    places, three of them two holds: a row's gate runs on the service
-    loop before the queued handler behind it, `/meta`'s open admits on
-    the queue and then calls a render that takes its own snapshot, and
-    a `/repl` or `/rpc` write is epoch-checked on the loop before the
-    operation is pushed. Each half is one map's; the pair is not. The
-    fourth is of another kind: `/status` renders `status=` and `up=`
-    out of the snapshot and `iid=`, `uuid=`, `monid=` and
-    `monidmismatch=` out of the copies the server took at start-up, so
-    it reads a snapshot beside a context copy. What keeps that one
-    record is the refusals below.
-
-    **Nothing swaps in production.** The only caller is a T1 entry
-    point, `srvmapswap`, which parses, resolves this instance's
-    record by the uuid the disk carries exactly as start-up does, and
-    refuses — leaving the map in force untouched — a text that does
-    not parse, that names no record with this uuid, that gives this
-    uuid a different iid, or that carries a `monid` other than the
-    pinned one. The last two are the values the server holds a copy
-    of and `/status` renders from that copy; the `monid` refusal is
-    also §6.3's own rule, which never adopts a map under another
-    monitor identity. It is deliberately **not** an adoption: §6.3's
-    decision (`mapadoptable`), the `monid` pin, the durable
-    `epochadopt`, §14(8)'s geometry checks against the superblock and
-    the copy of `leasems` into §6.4's fence state are start-up's, and
-    the refresh loop of item 18's open half is what owes them —
-    re-pinning `monid` under a map that changed it included (item
-    32). So the memory discipline is built and adoption policy is
-    not, and item 18's "adopted once at start-up and never
-    refreshed" still describes what a running server does.
-
-49. **A monitor holding no map, and one whose map does not parse
-    (layer-a §8.1, §8.2).** §8.1 lists `/map` as "current map, text"
-    and says nothing about the monitor that has not published one:
-    a partition `shoalmonfmt` has just written holds two valid
-    current-map slots at `len` 0 (§10), which is a store in good
-    health with no map in it. Nor does §8.1 say what happens when
-    the text that IS there cannot be parsed, which a partition
-    restored by hand or written by another implementation can
-    produce. *Not made; recorded here as what the monitor does:*
-
-    - **No map at all is not a refusal to start.** `monsrvnew`
-      succeeds, and the surface says so: `/map`'s open is refused
-      with this server's own `shoalmon: no map` (§14(54)),
-      `/instances`, `/stale` and `/health` render no records, `/maps`
-      lists nothing, and `/status` reads `hasmap=no` with every
-      map-derived field absent (§14(56)).
-    - **`/map` is a refusal rather than zero bytes.** An empty read
-      is indistinguishable from a successful read of an empty file;
-      an instance would feed it to `mapparse` and be told `bad map`,
-      which is a false statement about the monitor's condition; and,
-      because §8.4's evidence is a read that transferred bytes
-      (§14(51)), an empty answer would leave the polling instance's
-      lease unrenewed with nothing on the wire to say why. The
-      refusal says the one true thing. It is at the OPEN, because
-      that is where §8.1's snapshot is taken.
-    - **A current map that does not parse refuses the start.**
-      `monsrvnew` answers nil with `mapparse`'s own string, marked
-      (§14(54)). Every file of §8.1 but `/map` itself is rendered out
-      of the parse, and a monitor that cannot read its own map has no
-      business publishing an epoch against it — the same judgement
-      `srvnew` makes about a map an instance may not adopt (§14(22)).
-
-    `ledger=lost` is **not** this condition: see §14(56).
-
-50. **`/maps` is a directory, and what a name in it answers (layer-a
-    §8.1, §8.2, §5.2 clause 2).** §8.1 writes the row as
-    `/maps/<epoch>` and §8.2 requires the last `retain` published
-    maps to be kept "under `/maps`", so `/maps` is a directory; §8.1
-    names no error for an element of it, and §2.6 has none for a file
-    that is not there. *Not made; recorded here as what the monitor
-    does:*
-
-    - An element that is a run of decimal digits naming a u64 is an
-      epoch, read the way `srv/attach.c` reads `epoch=`: leading
-      zeros are part of the number, so `/maps/007` and `/maps/7` name
-      epoch 7. An element that is not is `shoalmon: no such file`.
-    - An epoch the ring no longer retains is
-      `shoalmon: no such epoch`. The two are separate strings on
-      purpose: §5.2 clause 2 has an instance walk to `/maps/<E−1>`,
-      and an instance told that the epoch has aged out of §8.2's ring
-      has learned something quite different from one that spelled a
-      name wrong.
-    - The listing is snapshot-at-open like every other file of §8.1
-      and for a reason directories have of their own: `dirread9p`
-      regenerates entry *n* per `Tread` (§2.2's argument), so a
-      publish landing between two reads of a live listing would shift
-      every index below it. What the fid holds is the ring's
-      positions, not its bytes. A **walk** still asks the store, so
-      an epoch that ages out between the listing and the walk is
-      refused rather than served from whatever now occupies the slot.
-    - `forceepoch` and §8.6's rebuild path may publish one epoch
-      twice (§10, `monlookup`), which would put one name in the
-      listing twice. The newest publish — the greater `seq`, which is
-      the one `monlookup` answers — is listed and the older is
-      dropped, so the listing and the walk agree.
-
-51. **What "a successful read of `/map`" is (layer-a §8.4).**
-    *Normative in its consequence, implementation policy in its
-    wording.* §8.4 makes `lastseen(i)` "the time of instance *i*'s
-    most recent successful read of the monitor's `/map`, or its most
-    recent `register`, on an attach with `role=instance,peer=i`", and
-    the whole of the automatic demotion stands on it — but 9P has no
-    "read of a file", only a `Topen` and a sequence of `Tread`s, and
-    §8.4 does not say which of them is the event. *Not made; recorded
-    here as the definition this monitor records evidence by:*
-
-    > A `Tread` of `/map`, on a fid whose **attach** carried
-    > `role=instance,peer=i`, answered with a count **greater than
-    > zero**, from a snapshot that is **still the current map**.
-
-    Every such read moves `lastseen(i)` to the moment it is answered.
-    The open does not, a count of zero does not — that is end of
-    data, not a transfer — a read of any other file does not, and a
-    read on a `reader` or `admin` fid moves nothing whatever it
-    names. The role is the attach's and rides on every fid derived
-    from it, so a walk clones it and the rule is decidable per fid.
-
-    Why a transfer and not the open: an open proves the instance
-    asked, a transfer proves it was given the map, and on a store
-    with no map there is no open to have (§14(49)). Why every such
-    read and not only the first: §8.4 asks for the most recent, and
-    an instance that re-reads one long-lived fid every `pollms` is
-    refreshing exactly the channel §8.4 is about.
-
-    **Why the snapshot must still be current.** `/map` is
-    snapshot-at-open (§8.1), so a fid opened at epoch *E* answers
-    *E*'s bytes for as long as it is held. A rule that counted every
-    such read would let a wedged instance renew its lease forever
-    while serving a dead epoch: publish *E+1* moving primaryship from
-    X to Y, and Y adopts and serves while X never sees *E+1*, does
-    not self-fence under F1 — it received bytes, so as far as it can
-    tell it refreshed — and is not demoted at `deadms` either,
-    because the channel looks alive. Two primaries with no automatic
-    recovery, which is §6.4's hazard. F1 and F2 compose only if the
-    monitor's `lastseen(i)` is no fresher than the instance's last
-    successful refresh in §6.3's sense, and a read of a frozen
-    snapshot is not one — §6.3 already refuses to count an
-    epoch-regressed or `monid`-mismatched map as a refresh, and this
-    is the monitor's side of the same judgement.
-
-    The predicate is the slot store's `seq` (§10): the render stamps
-    the fid with the `seq` of the map it copied, and a read renews
-    only while that stamp is the current map's. `seq` and not the
-    epoch, for §14(55)'s reason — one epoch can be published twice.
-    The transfer is still the event, and between publishes an open
-    fid's bytes ARE the current map, so an instance polling one
-    long-lived fid every `pollms` renews exactly as before. After a
-    publish that fid stops renewing and `deadms` begins to run; the
-    instance renews again the moment it reopens, which is what an
-    instance actually tracking the map does anyway, because a
-    snapshot cannot tell it the epoch has moved.
-
-    **Two residuals of where the predicate sits**, recorded for the
-    unit that builds the demotion rule.
-
-    *The `Ropen`→`Tread` window.* The render stamps the fid at the
-    open, so a publish that lands between that render and the fid's
-    first `Tread` makes the stamp stale before the instance has read
-    a byte: that poll does not renew, although the instance did
-    everything §6.3 asks of it. One lost poll is harmless — the
-    instance reopens on the next `pollms` and renews off the new
-    map. `deadms`/`pollms` consecutive losses are not: the monitor
-    would publish `up=no fenced=yes` for an instance that kept
-    refreshing successfully in §6.3's sense, which is F2's **bad**
-    direction, not the "no fresher than" one the paragraph above
-    argues. At the defaults that is 10000/1000 = **10** consecutive
-    losses of a race one 9P round trip wide, against publishes that
-    are an operator's actions — theoretical, and recorded because it
-    is the direction the rest of this item does not cover and the
-    unit that builds the demotion rule is the one that would have to
-    weigh it.
-
-    *Seq identity, not content identity.* The predicate compares
-    `seq`, so a republish of byte-identical text — §14(55)'s case of
-    one epoch published twice, which `forceepoch` (§8.3) and §8.6's
-    rebuild path reach — leaves a fid's stamp stale although the
-    bytes it serves ARE the current map. That is the one case where
-    "not current" is factually false, and it withdraws evidence from
-    a fid that deserves it. *Implementation policy:* `seq` identity
-    is one comparison against a value the accessor already returns,
-    whereas content identity is a `memcmp` of the whole map text
-    under `monlk` on every recording read; the cost of being wrong is
-    one poll of withheld evidence, which the `pollms` reopen heals.
-
-    The `register` half of §8.4's rule is not built: the verb is not
-    (§8.3's table, `mon/ctl.c`), and the unit that builds it records
-    evidence through the same call, with **no** currency predicate —
-    a `register` is a write the instance made now, not a copy it is
-    re-reading, so there is no snapshot whose currency could be in
-    question. The consumer — §8.4's demotion —
-    is not built either. `lastseen(i)` is recorded for any iid an
-    attach names, including one no map carries, because §3.4 step 2
-    has an unregistered disk attach `role=instance` before any map
-    knows it (§14(53)); evidence for such an iid is held and rendered
-    nowhere until a map carries the record.
-
-    The clock is `time(2)`'s seconds, which is what §8.1's
-    `lastseen=<u64 seconds>` asks for; §14(56) has what that costs
-    `/health`'s `silent=<ms>`.
-
-52. **`registered=` is recorded nowhere, and `conflict=node` cannot
-    be detected (layer-a §8.1, §3.4 step 5).** §8.1 makes
-    `/instances`' field names normative — it is the operator's
-    conflict-resolution surface — and two of them are facts this
-    monitor does not hold. `registered=<u64 seconds>` is the time of
-    the instance's last registration, and nothing durable records
-    one: §3.1's `instance` record has no such attribute, the map is
-    the monitor's only durable state (§10), and `register` is not
-    built. `conflict=node` marks a disk that registered from a node
-    other than the one it is bound to, which needs the node a
-    `register` arrived *from*. *Not made; recorded here as what the
-    file says:*
-
-    - `registered=0` on every line. The field name is normative and a
-      parser of this file is entitled to find it, so it is present;
-      `0` is not a time and MUST be read as "this monitor holds no
-      registration record". The contrast with §14(23), where four
-      `/status` fields are absent rather than zero, is deliberate:
-      those are SHOULD-present fields whose absence is a legal
-      reading, and this one's name is normative.
-    - `conflict=` absent from every line, which by §8.1's own grammar
-      — the field is conditional there — means "no conflict". That is
-      honest as far as it goes: this monitor cannot detect one and
-      never claims to have. The unit that builds `register` owns both
-      halves, and `rehome` (§8.3) is unreachable until it does.
-
-    `lastseen=` on the same line is live and is §8.4's evidence
-    (§14(51)), rendered `0` for an instance never seen.
-
-53. **§8.1's attach grammar and role matrix have cells §8.1 does not
-    state.** §8.1 gives the grammar
-    `aname = attr *("," attr)`, `attr = "role=" (…) / "peer=" iid`,
-    says `role` defaults to `reader` and `role=instance` MUST carry
-    `peer=`, and grants `reader` and `instance` "/map, any
-    /maps/<epoch> … and the status files, and nothing else". It names
-    no attach error, says nothing about what `admin` may reach, and
-    §8.3's verb tables require `role=instance` to reach `/ctl` for
-    writing — which "nothing else" read as a statement about the
-    whole surface would forbid. *Not made; recorded here as this
-    server's grammar and matrix,* which is one table in
-    `mon/tree.c` with a column each for walk, open-for-read and
-    open-for-write:
-
-    | file | walk | open for read | open for write |
-    |---|---|---|---|
-    | `/` | all | all | — |
-    | `/ctl` | all | admin | instance, admin |
-    | `/map` | all | all | — |
-    | `/map.next` | admin | admin | admin |
-    | `/maps` | all | all | — |
-    | `/maps/<epoch>` | all | all | — |
-    | `/instances`, `/stale`, `/health`, `/status` | all | all | — |
-
-    - **`/ctl` is writable by `instance` and `admin` and not by
-      `reader`.** §8.3's two tables are exactly those two roles and
-      `reader` has no verb in either, so its refusal belongs at the
-      open. For the two that do have verbs the gate that decides is
-      §8.3's per-verb Role column, answering `permission denied` —
-      which is a rule with meaning only if an `instance` fid can hold
-      `/ctl` open and be refused an operator verb, and the converse.
-      That is the same reading §14(24) takes of §2.5 for the
-      instance's `/ctl`, narrowed by one role because §8.3, unlike
-      §2.5, has rows that are not `admin`.
-    - **`/map.next` is `admin` alone in all three columns.** It is
-      the operator's staging surface (§8.3), not one of §8.1's status
-      files, and an uncommitted map is not something a reader or an
-      instance has any use for. Being outside the walk column, it
-      does not appear in a non-admin fid's listing of `/`.
-    - **`admin` may read everything `reader` may.** §8.1 grants the
-      operator role nothing explicitly; an operator role that could
-      not read the map it is editing would be unusable.
-    - **`/ctl` is readable by `admin` alone, and reads as no bytes.**
-      §8.1 grants `reader` and `instance` `/map`, any
-      `/maps/<epoch>` and the status files "and nothing else", and
-      `/ctl` is not one of the status files it lists — it is §8.3's
-      verb surface. The write cell above is not an exception to that
-      sentence, because an `OWRITE` open is not a read and §8.3
-      REQUIRES `role=instance` to reach it; an `OREAD` open by those
-      two roles is exactly what "nothing else" excludes, and there is
-      nothing behind it for them to learn — the file reads as no
-      bytes for the operator too. `ORDWR` needs both columns and so
-      is `admin`'s as well.
-    - The refused cell is always `permission denied`, §2.5's
-      convention, at the open — or at the walk for `/map.next`, where
-      the row is outside the role's walk column and the answer is the
-      same string. The one exception is not this server's: the write
-      column of the two **directory** rows is unreachable, because
-      lib9p's `sopen` answers a non-read open of a `QTDIR` fid with
-      `is a directory` before the server is called at all. The rows
-      carry no write bit for any role all the same, so the matrix
-      stays one table and does not depend on lib9p for a refusal.
-
-    The attach grammar's fills, all answering §2.6's `bad aname`, are
-    the reading §14(25) takes of §2.1 applied to §8.1's own grammar:
-    an unknown attribute, a repeated attribute, a role spelling that
-    is not one of the three, and `role=instance` with no `peer=`.
-    `epoch=` is an unknown attribute here and not a parsed-and-
-    ignored one — "no epoch appears in the monitor's `aname`: the
-    monitor is where epochs come from" — while a `peer=` on a role
-    that does not need it parses and is ignored, because the grammar
-    permits it on any attr list. Two fills go the other way:
-
-    - **An absent or empty `aname` is `role=reader`**, not a refusal.
-      That is what "role defaults to reader" has to mean for the
-      caller that sends no attributes — a plain `mount`, or a client
-      library that only reads `/map`. It is the one place this
-      grammar is more permissive than §2.1's, where an empty `aname`
-      omits an epoch `role=client` REQUIRES.
-    - **`peer=` is not checked against the map.** §3.4 step 2 has a
-      disk that has never been registered attach `role=instance` to
-      write `register`, so it is by construction in no map, and a
-      membership check would make registration impossible. This is
-      the opposite of §6.4 F3's receiver half in `srv/`, where a
-      `role=repl` `peer=` that is not a non-dead instance of the
-      current map is exactly the attach to refuse — and the
-      difference is which direction the attach runs in.
-
-54. **The monitor's local error prefix, and its four strings (layer-a
-    §2.6, §3.7).** §2.6 is explicitly ONE prefix-free set shared by
-    storage instances and the monitor, and §3.7's mapping rule is
-    normative: a condition §2.6 names MUST be answered with §2.6's
-    prefix and nothing else, and an internal or device error MUST
-    NEVER begin with one. §14(29) gives the object server the local
-    prefix `shoalsrv: ` for the second class; the monitor needs one
-    of its own. *Not made; recorded here as this server's policy:*
-    every error that is not a §2.6 condition goes on the wire under
-    the prefix `shoalmon: `. It shares no prefix with any §2.6 entry
-    and none with `shoalsrv: `, so the three sets stay prefix-free
-    against each other and a client library that talks to both
-    servers parses errors with one rule. `no valid current-map slot:
-    …` and `no valid monitor header: …` from §10, and an allocation
-    failure out of `mapparse` — which `lib/shoal.h` warns is not
-    `bad map` — are that case.
-
-    Four local strings are this server's own, and each is the answer
-    after the role gate, never instead of it:
-
-    - `shoalmon: not built` — a file or a ctl verb whose body is not
-      built, which is a promise that a later unit fills that cell in.
-      In this build that is every verb of §8.3 and the `/map.next`
-      write, and nothing else: `/map.next`'s write is the **only**
-      file cell in the tree that answers it. `Tcreate` and `Tremove`
-      answer `permission denied` after the role gate — §2.5's
-      convention, and honest, because no unit is going to build a
-      create or a remove for a tree of synthetic files — and so does
-      a `Twstat` that sets any field but the name; a `Twstat` that
-      changes the name answers §2.6's `no rename`, which is the
-      string §2.6 has for exactly that.
-
-      A `Twstat` whose every field is "don't change" is not one of
-      those. It asks for no change, 9P clients use it as a sync of a
-      fid, and it **succeeds** — on every file of this tree, for
-      every role that holds a fid on the row, and before the role
-      gate rather than after it, since a role gate on an operation
-      that changes nothing would be a claim about an operation that
-      does not exist. `srv/obj.c` answers the same message the same
-      way on the instance's tree, and a client library that talks to
-      both servers is entitled to one answer. *Implementation
-      policy*: §2.6 and §8.1 leave the case open, and a server that
-      refused it would be within both.
-    - `shoalmon: no such file` — a name in `/` or in `/maps` that
-      this tree does not have (§14(50)), and any element named on a
-      fid that is not a directory, `..` included: lib9p's
-      `Ewalknodir` covers only the fid a `Twalk` starts from, so the
-      second element of `/ctl/..` is this server's to refuse.
-    - `shoalmon: no such epoch` — a `/maps` element that is a u64 and
-      names a map the ring no longer retains (§14(50)).
-    - `shoalmon: no map` — a `/map` open on a store holding no map
-      (§14(49)).
-
-    Eight of §2.6's strings are the monitor's own to emit:
-    `permission denied` (§8.1's roles and §8.3's per-verb gate),
-    `bad ctl` and `unknown ctl` (§8.3), `bad aname` (§8.1's attach),
-    `bad open mode` (an open carrying a bit outside `OMASK|OTRUNC` —
-    `ORCLOSE` is a remove arranged one message ahead and no row of
-    this tree removes anything, and the gate is the one `srv/`'s
-    object rows apply), `no rename` (a `Twstat` that changes the
-    name), `bad map` (§8.1's commit validation, not built) and
-    `disk full` (an oversize map, §10). The whole of §2.6 is written down in
-    `mon/err.c` all the same, for the reason `srv/err.c` gives: a
-    unit that builds one of the remaining handlers names a string
-    that is already there.
-
-55. **Qids and stat for the monitor's tree (layer-a §8.1, §2.3).**
-    §8.1 fixes no qids and §2.3's rules are written for an instance's
-    `/obj`. *Not made; recorded here as what the monitor answers:*
-
-    - A `/maps/<epoch>` entry's `qid.path` is the published map's
-      `seq` — §10's one seq space for the whole slot store, strictly
-      increasing, never reused, and 1 at the first publish. The
-      epoch is the wrong value: `forceepoch` (§8.3) and §8.6's
-      rebuild path can publish one epoch twice, and §2.3's "MUST
-      differ between distinct" entries would fail. `seq` satisfies
-      §2.3's spirit for free — it is allocated, monotonic and
-      durable, which is what §2.3 requires of an object's path and
-      forbids a hash from claiming.
-    - The fixed files take paths above every value a `seq` can reach
-      in this design, so no two names of this tree share one.
-    - `qid.vers` is 0 everywhere. §2.3 makes it the low 32 bits of
-      `ver`, which is an object's; nothing in this tree has one, and
-      a published map never changes once it is in the ring. A file
-      whose contents move — `/map` across a publish — is a different
-      file at the next open, which is what snapshot-at-open means,
-      and 9P's version field is not how a client learns that: it
-      re-reads.
-    - `qid.type` is `QTDIR` for `/` and `/maps`, `QTFILE` for
-      everything else.
-    - `stat` reports `length` 0 for **every** file of this tree,
-      including `/maps/<epoch>`, whose length is known and fixed.
-      Every file here is synthetic — its bytes are composed when the
-      fid is opened — and 0 is the Plan 9 convention for exactly
-      that. One rule for the whole tree is worth more than a byte
-      count on one row; a reader that wants the size reads the file.
-      `mode` is the row's, `mtime`/`atime` are 0, and
-      `uid`/`gid`/`muid` are `shoal`, as `srv/` answers them.
-
-56. **What `/status` and `/health` report, and the fields that are
-    not measurements (layer-a §8.1, §8.4, §8.6).** §8.1 asks
-    `/status` for `epoch=`, `monid=`, `uptime=`, "the timer
-    attributes in force", `retain=`, `ledger=ok|lost` and
-    `pending=<n>`, and makes the format otherwise implementation
-    policy; it asks `/health` for
-    `iid= lastrefresh= silent= reports=` per instance and makes
-    everything past those names implementation policy too, "and so is
-    the whole file's content in the sense that matters: nothing in
-    this design reads it except a human". *Not made; recorded here as
-    what the two files say:*
-
-    `/status`, one attribute per line:
-
-    - `hasmap=yes|no` first, because every field below it that comes
-      from the map is present only in the `yes` case (§14(49)). A
-      monitor that has not published has no epoch, no `monid` and no
-      timers, and a zero for each would be a claim about a cluster
-      that does not exist.
-    - `epoch=` is the map TEXT's, not the slot's stamp: §10 records
-      the stamped epoch "for the operator's benefit" and the text is
-      the authority.
-    - The timers in force, as the map carries them: `pollms=`,
-      `leasems=`, `replms=`, `deadms=`, `outmins=`, `tombdays=`,
-      plus `mincopies=` and `replicas=`, which are not timers but are
-      the other two numbers an operator reads this file to check.
-    - `retain=` is the map header's attribute — the retention §8.2
-      requires of the monitor — and `slots=` is the ring the
-      partition was formatted with (§10), which is what this monitor
-      can actually keep. The two are set independently, so an
-      operator who raised `retain` above `slots` can see it here.
-      `maps=` is how many published maps the ring holds right now and
-      `seq=` is the current map's, both beyond §8.1's list and
-      present because nothing else reports the slot store's state.
-    - `ledger=ok`, always. §8.6's `lost` is the verdict of a monitor
-      **rebuilt** with no recoverable map, reached by the §8.6
-      start-up that reads every registered instance's `/status` and
-      `/stale`; that path is not built, so nothing here can have
-      reached it. An empty store is not that verdict — a fresh
-      cluster and a lost ledger are different facts, and `hasmap=no`
-      is the one this monitor knows. §8.6's other `/status` report,
-      the unreachable-instance condition that MUST block publishing,
-      belongs to the same unbuilt path.
-    - `pending=0`, always: staging is `/map.next`'s and the next unit
-      builds it.
-
-    `/health`, one line per instance record in the current map:
-
-    - `lastrefresh=` is §8.4's `lastseen(iid)` in seconds (§14(51)),
-      `0` for an instance never seen.
-    - `silent=` is the milliseconds since, which is the quantity
-      §8.4's demotion compares against `deadms` — so this file is
-      where that rule will be able to show its working. Because the
-      evidence clock is `time(2)`'s seconds (§14(51)), the value is
-      always a multiple of 1000; `deadms` defaults to 10000, so the
-      granularity costs the rule nothing. An instance that has just
-      refreshed reads `silent=0`, which is the truth about it.
-    - An instance never seen has no `lastrefresh` to subtract from,
-      and its `silent=` is the milliseconds since this service
-      started, **floored at one second**. The milliseconds since the
-      start are a true lower bound on how long the channel has been
-      quiet, and a flat `0` would read as "heard from just now"
-      however long the monitor had been up, which is the one thing it
-      must not say — but on a clock of whole seconds that
-      subtraction IS `0` for the monitor's first second, so the floor
-      is what makes the sentence true rather than true-after-a-while.
-      It understates the silence by under a second against a `deadms`
-      that defaults to ten, and only for an instance the demotion
-      rule has no reading for anyway.
-    - Neither subtraction can run backwards. `time(2)` is not
-      monotonic, and an unsigned wrap on a clock that went back
-      between the reading recorded and the reading taken would render
-      a silence of some hundred million years; both subtractions are
-      guarded and yield `0` instead. The guard is not the last word
-      on the never-seen branch: the one-second floor above is applied
-      after it, so a backward clock renders `silent=1000` there and
-      `silent=0` on the seen branch. That is the floor doing exactly
-      what it is for — the never-seen branch must never read "heard
-      from just now" — and a second against a `deadms` of ten
-      thousand costs the demotion rule nothing.
-    - `reports=` is empty on every line. It is the instances that
-      currently claim they cannot reach this one, which the
-      `unreachable`/`reachable` verbs of §8.3 record; those are the
-      unit after next's. The field is present because §8.1 names it.
-57. **The `msize` floor is the client's to report and somebody else's
-    to refuse (layer-a §5.5).** §5.5 has an instance negotiate at
-    least 8192 + `IOHDRSZ`, refuse to operate below that floor rather
-    than halve cluster throughput silently, and report what it
-    negotiated. The 9P client (§12) is not an instance: it is also
-    what a tool dials a monitor with, and what a T1 case dials a stub
-    with. *Not made; recorded here as this library's policy:*
-    `nineopen` proposes what it was given, `ninemsize` answers what
-    came back, and the floor is enforced by NOBODY here — the peer
-    client that dials a storage instance is what refuses a connection
-    below it, and `Ninemsizefloor` is in `lib/shoal.h` so that the
-    number is spelled once. What the client does refuse is what 9P
-    itself forbids: a version it did not offer, and an `msize` ABOVE
-    the proposal, which is a peer answering with something that was
-    never on the table, and a REPLY longer than the negotiated
-    `msize`. That last one is judged from the four-byte length header
-    before the rest of the message is read, rather than left to
-    `read9pmsg`(2): `read9pmsg` judges the length against the buffer
-    it was handed and answers an over-long message with the same `-1`
-    a broken transport gives, so the same violation would be
-    `Ninebotch` when the peer had lowered the `msize` and `Ninedead`
-    — "dial me again" — when it had not, which is the common case.
-    It is `Ninebotch` either way. The server's half of the same rule is
-    §14(20), which enforces the floor at `Tattach` — so a connection
-    below it negotiates, and is refused at the attach with a string
-    the client hands the caller verbatim.
-
-58. **What a timed-out exchange leaves behind (layer-a §5.4,
-    §5.4.1).** layer-a bounds every peer operation by `replms` and
-    says nothing about the tag of one that was not answered in time.
-    9P does: a tag may not be reused until the reply carrying it has
-    been read, or a `Tflush` naming it has been answered. *Not made;
-    recorded here as this library's policy:* a call whose deadline
-    passes answers `Ninetimeout` within one timer tick of it, and the
-    client sends a `Tflush` for that tag itself **without waiting for
-    the `Rflush`** — so the call costs the deadline, one tick and one
-    write, and no more. Until that `Rflush` arrives the tag is not
-    handed out again and the fid it named stays busy (§14(60)); a
-    reply that arrives for it meanwhile is read off the wire and
-    **discarded where it arrives**, which is what 9P has a client do
-    with the answer to a request it flushed and what §5.4.1 says of
-    the same exchange from the server's side. `nineheld` and
-    `ninelate` make those two states observable, since a caller has
-    no other way to see either. A peer that answers neither the
-    request nor the `Rflush` holds that one tag and that one fid for
-    the life of the connection: the client will not reuse a tag the
-    peer may still answer, and a caller that wants them back closes
-    the connection.
-
-    **That bound holds only because a stalled write kills the
-    connection.** `write(2)` on a peer that has stopped reading blocks
-    until the peer reads, which is layer-a §5.4's own dead-peer
-    scenario arriving on the sending side, and it blocks holding the
-    one write lock, so every other exchange on the connection piles up
-    behind it and the `Tflush` above, which is on the timeout path,
-    could never be written at all. A peer that will not ACCEPT a
-    message within the exchange's deadline therefore counts as dead:
-    there is nothing to flush, because nothing was sent, and nothing
-    to wait for. The writer marks the connection with the write's
-    deadline before entering `write(2)`; the timer, finding a write
-    outstanding past it, kills the connection `Ninedead` with a
-    string naming the stalled `T`-message and calls `Ninecfg.hangup`
-    (§14(59)) so that the blocked `write` returns, and the waiter
-    collects `Ninedead` rather than `Ninetimeout`. The `Tflush`'s own
-    write is bounded the same way, by a fixed 1000 ms rather than by
-    an exchange's deadline: it has no exchange of its own and nobody
-    waits for it, and the number has only to be far above a busy
-    peer's read of six bytes and far below the life of a connection.
-    With no `hangup` callback the connection still dies and the
-    waiters are still answered; what waits is the writer's own proc,
-    until the peer reads or the fds go.
-
-    **Either deadline covers the wait for the write lock as well as
-    the write.** A write's deadline is taken before the lock is asked
-    for — the exchange's when the call starts, the `Tflush`'s where
-    the `Tflush` is built — so the time a writer spends queued behind
-    another writer's message is charged to it, and what the timer
-    judges is the sum. That is the bound layer-a §5.4 asks for: what
-    it bounds is the operation the caller asked for, and a caller
-    queued for the lock is waiting on the peer just the same, since
-    what holds the lock is another write into the same peer. The
-    consequence is that a peer which was accepting messages
-    throughout can still have its connection killed `Ninedead`, if
-    the writer in front held the lock longer than this writer's
-    remaining deadline; the 1000 ms above is the figure that has to
-    absorb it, being fixed rather than the caller's. *Implementation
-    policy:* a client may instead start the clock where the write
-    does, at the price of leaving the queueing itself unbounded — and
-    the queue is exactly where a stalled write puts every other
-    exchange on the connection.
-
-    **That mark is owned, and the write lock is what owns it.** There
-    is one mark per connection, because there is one writer at a time
-    — but a connection has many writers over its life and they hand
-    the write lock from one to the next. A writer that cleared the
-    mark after letting the lock go would be clearing the mark of the
-    writer which overtook it, leaving that write with nothing
-    bounding it at all, so the bound above would hold for a
-    connection with one writer and go the moment two exchanges
-    overlapped. What prevents that is where the clear is: a mark is
-    settled inside the write lock's own hold, before the lock is
-    released, so the next writer has not reached the lock yet and has
-    no mark for this one to clear. The mark also carries the
-    generation of the write that set it, and the generation is tested
-    before the clear; with the clear where it is, no other writer can
-    have taken a generation in between, so that test cannot fail. It
-    is defence, against a clear that ever moves outside the lock,
-    which is what would let a writer clear a mark from further off
-    and the timer kill a connection over a deadline no outstanding
-    write has.
-
-59. **Four ways an exchange can end that are not an `Rerror`, and
-    when a closed connection's memory goes (layer-a §2.6, §3.7).**
-    §2.6's strings say what a RECEIVER refused; they have nothing to
-    say about a peer that never answered, a peer that hung up, a peer
-    that broke 9P, or a request that never reached the wire. §3.7's
-    rule — an internal error never begins with a §2.6 prefix — is
-    what those must not be confused with. *Not made; recorded here as
-    this library's policy:* the client answers an outcome code rather
-    than a string, and `Ninetimeout`, `Ninedead`, `Ninebotch`,
-    `Ninebusy` and `Ninelocal` are five distinct ones; an `Rerror` is
-    `Nineerr` and its string is handed over **verbatim**, with
-    nothing added, because a caller matches §2.6's spellings exactly.
-    Every local string carries the prefix `ninep: `, which shares no
-    prefix with §2.6's set or with the server's `shoalsrv: `
-    (§14(29)), so the marking is visible to a caller that relays one
-    rather than merely intended.
-
-    **A short `Rwalk` is one of those outcomes.** 9P answers a walk
-    that failed partway with an `Rwalk` carrying fewer qids than there
-    were names, and leaves `newfid` uncreated. That is not `Nineok`:
-    there is no `newfid` to clunk and no full walk to take
-    `Ninerep.qid` from, and a caller that read `qid` would get the
-    last qid WALKED rather than the one it asked for. Nor is it
-    `Nineerr`, which is §2.6's string verbatim and nothing was refused
-    in those words — nothing was sent back as an error at all. It is
-    `Ninelocal`, with a string naming how many of the names the walk
-    got; `Ninerep.nwqid` and `Ninerep.wqid` carry the partial result
-    for a caller that wants it. A protocol violation kills the
-    connection as transport death does, and stays distinguishable
-    from it: a peer that hangs up is one to dial again, and a peer
-    that answers on a tag nobody sent is not.
-
-    **The memory goes late, and the going is observable.**
-    `nineclose` answers every exchange in flight `Ninedead` and marks
-    the connection closed, and the memory, the fds and the two procs
-    go when the LAST of the caller, the reader, the timer and any
-    exchange still unwinding lets go. `Ninecfg.freed` is called as the
-    last act before the memory goes: §9's deferred free and §13's
-    `Storecfg.freed` hook again, for the same reason and with the same
-    discipline. It observes the end of a handle the caller HELD, so a
-    `nineopen` that answers nil never calls it, however far it got: an
-    allocation that failed, a `connect` that failed, a `spawn` that
-    failed, a peer whose `Rversion` broke 9P and a `Tversion` that
-    timed out are silent alike, because a caller cannot be told the
-    release of something it was never given. The rule about calls is
-    `storeclose`'s: one in flight when the close runs is safe, since
-    the exchange holds a reference of its own, and one STARTED after
-    it is undefined.
-
-    **Whose moment that is depends on `Ninecfg.hangup`.** A proc
-    parked in `read(2)` or `write(2)` cannot be recalled from inside
-    the library: the only mechanism is a note, and §7 rules notes out
-    for exactly the procs this library makes. The owner of the fds
-    can, because they are its fds, so the transport's owner supplies
-    a third callback beside `connect` and `spawn`, documented in
-    `lib/shoal.h`: break every blocked read and write on this
-    connection's fds, MAY be called more than once, and after it a
-    read or a write on them comes back rather than blocking. A network
-    connection takes `hangup` written to its ctl file. A pipe pair
-    takes the end the client reads closed and the end it writes
-    **drained, not closed**: `pipewrite` posts `sys: write on closed
-    pipe` to a proc blocked writing a pipe whose reader has gone
-    (`/sys/src/9/port/devpipe.c:310`, 9front), and that note kills the
-    proc — which on the write path is the caller's own — rather than
-    failing its write.
-    `nineclose` calls it, a `nineopen` that fails calls it, and the
-    timer calls it when a write has stalled past its deadline
-    (§14(58)). With one, a close reclaims everything within the time
-    the callback takes, whatever the peer is doing. Without one — it
-    is optional — a close of a connection whose reader is inside
-    `read(2)` reclaims nothing until the peer speaks or hangs up, and
-    a peer that does neither holds the memory, both fds and two procs
-    for the life of the program. The reader is sent into `read(2)`
-    only once a request is ON THE WIRE, never merely once a slot is
-    armed, so a request refused locally after its slot was taken
-    leaves the reader parked where it was and a close of an idle
-    connection reclaims everything at once; that much holds with no
-    callback at all.
-
-    **`spawn`'s own contract, and this part is normative.** The two
-    procs are made through §7's callback, and what the callback
-    answers is not free: `spawn` **MUST** make procs of the calling
-    program's own flavour — `proccreate` under libthread,
-    `rfork(RFPROC|RFMEM)` under plain libc — and a program **MUST
-    NOT** mix the two on one connection. libthread routes libc's
-    `qlock` and `rsleep` through a rendezvous of its own
-    (`/sys/src/libthread/main.c:28`, `_qlockinit(_threadrendezvous)`)
-    and resolves the current thread through a `privalloc`(2) slot
-    (`:27`), which `rfork(RFMEM)` shares between the procs that
-    inherit it, so a bare-`rfork` proc contending on a client
-    `QLock` inside a libthread program corrupts that state rather
-    than merely blocking oddly. That is the rule for any
-    implementation of this client that coordinates its procs with
-    libc's `QLock` and `Rendez`, and a caller keeps it whether or not
-    the procs are two — this client's being two, and being a reader
-    and a timer, is the implementation policy part. The rule is the
-    client's and not just the engine's (§7) because a connection is
-    shared by more procs than a store is.
-
-60. **One outstanding request per fid, widened from `/rpc` to every
-    fid (layer-a §5.6).** §5.6 makes it a rule of one channel: a
-    second `Twrite` to an `/rpc` fid before the response is read MUST
-    fail `bad ctl`. layer-a says nothing about two requests on any
-    other fid at once, and 9P permits them. *Not made; recorded here
-    as this library's policy:* the client refuses a second request on
-    ANY fid that already has one outstanding, answering `Ninebusy`
-    before anything is written, so the peer never sees it. Two
-    reasons. §5.6's rule cannot be kept by a caller that cannot see
-    the fid's state — an `/rpc` exchange is a `Twrite` and then a
-    `Tread`, two calls, and what must not interleave them is one of
-    several procs sharing a connection — so the only place it can be
-    enforced is here. And the rest of 9P has no use for the freedom:
-    a second `Tread` on a fid whose position the first is moving, or
-    a `Tclunk` beside a request naming the fid, is a caller bug in
-    every case this build has. A `Twalk` holds BOTH of the fids it
-    names for the exchange, the one it walks from and the `newfid` it
-    walks to, so that two concurrent walks cannot target one `newfid`
-    — the second is refused here rather than racing for a fid the
-    server would give to one of them. A fid a timed-out exchange
-    abandoned counts as busy until its `Rflush` (§14(58)), because the
-    peer may still be working on it. The refusal is local and is NOT
-    §2.6's `bad ctl`: nothing was sent, so no receiver refused anything.
+### §14(1)
+
+**`cur` cannot usefully be durable (layer-a §5.2).** Layer-a
+required currency recorded "durably as `cur=<epoch>`" and, two
+lines later, invalidated for every object on every process start:
+the only moment a durable value could be read is the moment it
+must be discarded. *Made:* "durably" is gone; both invalidation
+MUSTs and `cur=` in `/meta` stay, as an in-memory value (§5, R5).
+
+### §14(2)
+
+**Step 5b's dirty record is committed *with* the update, not
+before it (layer-a §5.4).** The `Edirty` entries ride in the same
+record as the `Eobj`, so either both are durable or neither.
+That is not strictly stronger — layer-a's stated order covers one
+window this order does not — and §2.6 is where the window and the
+restart `fullsync` that closes it are argued. *Made:* step 5b
+reads "durable no later than the update", and the restart
+obligation is written into layer-a §7.1 so the licence cannot be
+taken without the rescue.
+
+### §14(3)
+
+**Layer-a assigned no home to state the store must hold (layer-a
+§2.3, §6.3, §8.6).** The pinned `monid`, the highest adopted epoch
+and the monotonic `qid.path` counter must all survive a restart,
+and layer-a named no place for them. *Made:* they live in the
+superblock, and layer-a now states the two orderings that make
+them mean anything — the epoch durable before the instance acts
+under it, the `qid.path` high-water durable before any value in
+its batch is issued. §2.2 argues both, including why the counter
+must be a stored high-water rather than a maximum over live
+records.
+
+### §14(4)
+
+**Layer-a §5.5's resync arithmetic omits the disk.** 185–545 ms is
+wire time; the receiving disk costs seconds (§11). *Made:*
+qualitatively, pointing here. It does not carry this document's
+2.5 s figure, because that figure rests on eight-way concurrency
+read off a table of independent writers (§16a(1)), and a number in
+the ratified contract should be one somebody measured for the case
+it describes.
+
+### §14(5)
+
+**Layer-a §5.4's "plus local I/O" is the dominant term, not a
+rounding error.** The honest sum is 3·`replms` plus 9–18 ms
+ordinarily, plus the object's queue, plus — when the log is full —
+a wait bounded by `ckwaitms` rather than by `replms` (§6). At a
+`replms` tuned toward the sub-millisecond LAN the local term is
+the whole cost. *Made:* layer-a §5.4 names the checkpoint wait.
+
+### §14(6)
+
+**`disk full` stays definitive, and no retryable error is added.**
+Adding a retryable `busy` to layer-a §2.6 would be a wire change
+made to paper over a store that cannot bound its own checkpoint;
+§6 fixes the cause instead and bounds the wait. *Not made,* and
+§16b(2) records the product call.
+
+### §14(7)
+
+**The flush channel is not exclusive, and the store requires it
+anyway.** `/dev/sdXX/raw` admits any number of openers and the
+cdb→data→status state is per unit, so concurrent users corrupt
+each other's commands rather than being excluded. *Not made:*
+layer-a never mentions the `sd` unit and D4 says only "one
+instance per disk", so the deployment rule (§2.1) and the
+single-owner flusher (§3.2) are written down here, together with
+the refusal to start without the channel and `-w` as the only way
+past it.
+
+### §14(8)
+
+**Formatting precedes the map that defines the format (layer-a
+§3.4).** Step 1 there has a server generate its identity before it
+has a map, so before it knows `blksz` and `objmax`, which this
+store's geometry depends on. *Made:* layer-a §3.4 says the format
+step needs them, and the server MUST refuse to serve if the
+adopted map's `blksz`, `objmax` or `csumalg` differs from what the
+disk was formatted with — `csumalg` because a mismatch invalidates
+every stored digest.
+
+### §14(9)
+
+**Layer-a §10.2's evidence items: two answered, one settled, one
+not.** The local layout and monitor durability questions are this
+document. `blksz` at `Wunit` is settled by measurement and layer-a
+§1.4's default is 16384. Not settled: whether a full `/obj`
+snapshot is affordable — 3.1 MB at 2.6·10^5 objects but 12 MB per
+open fid at `nslots = 2^20`, so `objsnap=partial` is unnecessary at
+the Layer B envelope and not demonstrated unnecessary at this
+design's own maximum (§9). That 12 MB is the vector alone; §9's
+102 MB for eight fids is the same vector with its allocation
+slack, 12.75 MiB each.
+
+### §14(10)
+
+**A `Tflush` after the commit still owes the cleanup half of step
+7.** Once the commit is durable the discard half is vacuous but
+the invalidate half is not (§3.3). *Proposed, not made:* layer-a
+§5.4.1 would read better if it split the obligation explicitly
+into a discard half (pre-commit only) and an invalidate half
+(always). That is a clarification of an existing MUST, and it sits
+beside the amendment item 14 did make.
+
+### §14(11)
+
+**`op=meta` had no way to say "I hold a copy that fails
+verification".** *Made:* the owner ratified the `corrupt=1`
+response form and its companion receiver rule on 2026-08-28
+(decisions.md D14); the grammar and the rules live in layer-a
+§5.6, the receiver half in layer-a §5.5 and — for a copy this
+store has condemned — in §3.6 and §5 step 10, and what this store
+answers in §8. The engine holds the flag, the transitions that
+set and clear it and the `/lost` accounting; the `op=meta`
+response itself is the `/rpc` surface's, which is the server's
+and is not built — §8 marks that half where it falls.
+
+### §14(12)
+
+**A tombstone's cost.** Layer-a §1.5 said a tombstone "occupies a
+metadata record and nothing else". True here — 256 bytes, because
+a tombstone holds no extent-map slot (§2.3) — but true by design
+rather than by nature. *Made:* layer-a §1.5 now says the cost is
+implementation-dependent and may include a reserved per-object
+metadata extent.
+
+### §14(13)
+
+**Layer-a §5.5's multi-request `op=full` stage had no lifetime.**
+Nothing said when an abandoned stage is released, so a sender that
+died mid-transfer left the receiver holding staged space forever.
+*Made:* layer-a §5.5 now requires an owner, a lifetime and a
+bound, matching §3.6's owner, lifetime and per-fid bound. The
+process-wide `stagetot` §3.6 argues for is this store's own and
+is not required of layer-a.
+
+### §14(14)
+
+**layer-a §5.4.1 forbade the reply order every 9P server
+actually produces, and prescribed a mechanism this store does not
+use.** It required "no `Rwrite`, no `Rerror`" before the
+`Rflush`, which `lib9p` cannot do — a parked `Rflush` is sent from
+inside the flushed request's own `respond`, after that request's
+reply is already on the wire, and `reqqueueflush` answers a
+still-queued request `interrupted` first. It also described
+`srvrelease`/`srvacquire` and "the per-object lock", which D12 and
+§7 replaced with a `Reqqueue` pool and no per-object lock at all.
+*Made:* §5.4.1 now requires `Rflush` and the whole of step 7,
+permits the flushed request to have been answered first (the
+client discards that reply), and states the ordering as a property
+of the queue rather than of a lock. §5.4 step 2 now enters "the
+object's ordering point" rather than taking a per-object lock, so
+the contract names no mechanism it also says is optional.
+
+### §14(15)
+
+**`/lost` names a condemned slot without an `oid=`.** Layer-a
+§2.2 fixes `oid=` as a field of every `/lost` line, and layer-a
+§1.2 constrains what an oid may be; an index entry damaged badly
+enough to be condemned can supply neither. *Not made:* the line
+carries `slot=<n>` and omits `oid=` (§5 step 10), which is a
+deviation from a named field rather than an invented oid. Format
+beyond `oid=` and `kind=` is implementation policy there, so the
+omission is the smaller of the two departures.
+
+**`kind=` reads `corrupt` on every line that carries an `oid=`.**
+§2.2's three values are not three states of one flag. `corrupt`
+is layer-a §7.5's local verification failure, which is the only
+one an instance decides by itself; `lost` is §7.5(4)'s "no peer
+holds a verifying copy", a verdict about what peers hold, and
+this build has no peer client (§14(18)), so it has not been
+reached. `diverged` is §1.3's equal key with differing content,
+and that one HAS been reached: §1.3 and §5.5 put the record on
+the receiver that applies an `op=full force=1`, which is a
+verdict about a repair this instance made itself and needs no
+peer client to make. The engine holds no per-record divergence
+flag for a line to render — a slot joins the lost list only when
+it is bad or carries `Icorrupt` (§8), and the one path that sets
+either on an entry with an oid sets both. *Not made:* an
+oid-bearing line renders `corrupt` unconditionally and no line
+reads `diverged` or `lost`; what records a repair is the count in
+`/status`'s `diverged=` (§14(42)), which §1.3 asks for in the
+same breath, and the durable line is the open half — it waits on
+an engine record, since a count kept in the 9P server would not
+survive the restart the file exists to outlive. A condemned
+slot's line keeps `kind=lost`, which is §9's wording for it and
+is §7.5(4)'s meaning with nothing left to ask about: the copy
+cannot be read at all.
+
+### §14(16)
+
+**layer-a §5.5 requires the resulting-`csum` check but not that
+it precede the update.** §5.5 has the receiver "compute its own
+and MUST fail with `checksum mismatch` if they differ" and fixes
+no moment for it, so a receiver that commits the operation and
+then reports the mismatch meets the letter while leaving exactly
+the divergent state the check exists to prevent — durable, for
+the next start to replay, with the caller holding an error and no
+way to know. *Proposed, not made:* §5.5 would say the receiver
+MUST fail **before the operation becomes durable**. It is a
+proposal rather than an amendment because it strengthens a
+receiver obligation on the wire. This store already meets it
+(§3.8), and D23 marks the timing as this store's implementation
+policy for as long as §5.5 does not carry it.
+
+### §14(17)
+
+**"A page MUST be internally consistent" is undefined for
+`op=list` (layer-a §5.6).** §5.6 requires it of a page and does
+not say what it means, and a chunked scan must read it one way or
+the other. *Not made; recorded here as this store's reading:* a
+page is consistent **per entry** — each entry is rendered whole
+under one hold of the state lock, so no entry mixes two states of
+one object — and it is duplicate-free, so it ascends strictly in
+`oid`. It is **not** a snapshot of the instance at one instant:
+an object created or deleted while the page is being built may or
+may not appear in it. What §5.6 tolerates between pages — "a
+reconcile pass MUST tolerate an object created or deleted between
+pages" — this store may therefore also do within one. The other
+reading would cost a hold of the state lock across the whole
+index, which is the 23 ms §9 measures and the cost the chunking
+exists to avoid. §9 describes what the scan does.
+
+### §14(18)
+
+**The object server has no network (layer-a §6.3, §5.5, §5.6).**
+layer-a has every party poll the monitor's `/map` every `pollms`,
+and has a primary reach its peers over `/repl` and `/rpc`. This
+build has neither client. The cluster map is a file named by
+`-m`, parsed with `mapparse`, adopted once at start-up and never
+refreshed; there are no peers, so nothing is replicated, no
+currency check is made and no stale mark is registered. *Not
+made:* layer-a is unchanged and this is a build that does not yet
+conform to it. Items 19 to 23, 34 and 35 are the consequences
+that are visible on the wire. `/repl` and `/rpc` are built, and
+what is built is the RECEIVING half of both: every operation of
+§5.5 and §5.6 is answered, and nothing is ever sent, because the
+sender is the peer client this item is about. Items 41 to 47 are
+what those two channels decide that layer-a leaves open.
+`/advert` is built: it renders this instance's own
+inventory in §7.2's line grammar, live and tomb, for a peer to
+read. Nothing sends it, because §7.2's sender — and its rate
+limit — is the peer client this item is about; what is built is
+the readable half. The 9P client both of the missing clients
+speak through is built and is in `lib/` (§12, items 57 to 60):
+what is absent is the poll loop, the map refresh and the
+operations, not the transport under them.
+
+### §14(19)
+
+**§6.4 F1's lease fence is inert while the map is static.** F1
+fences an instance that has not refreshed its map within
+`leasems`. With no monitor client there is no refresh, so a live
+lease clock would fence the instance one `leasems` after start
+and nothing could ever clear it. *Not made:* the server evaluates
+`fencekind` against the time of its last successful refresh —
+the start-up adoption — rather than against the monotonic clock,
+so the lease half can never elapse and `fence=` in `/status`
+never reads `lease`. F4, the operator fence of `fence on|off`, is
+live and is what the fenced-verb gate and the object rows' gate
+are tested against. A refresh loop restores F1 by passing the
+real clock at that one call site. F3 is not inert in the same
+way: it asks this instance's own record in that static map, so an
+instance started under a map that says `up=no` or `status=out`
+for itself refuses `role=client` object I/O with `down` for as
+long as it runs (§14(24)).
+
+### §14(20)
+
+**The msize floor is enforced at `Tattach`, not at `Tversion`.**
+layer-a §5.5 sizes the forwarded-write payload off the negotiated
+`msize` and §2.2 reports it in `/status`; the floor this server
+requires is 8192 + `IOHDRSZ`. `lib9p` answers `Tversion` itself
+and `Srv` carries no hook for it (9p(2)), so the first point at
+which a server sees the negotiated size is a request that carries
+a `Srv*` — `Tattach`. *Not made:* a connection below the floor
+completes its version negotiation and is refused at attach. The
+refusal is not a layer-a §2.6 condition, so it carries this
+server's own prefix (§14(29)). The value is read from
+`Srv.msize`, which 9p(2) marks implementation-specific; there is
+no other reader of it.
+
+### §14(21)
+
+**`future epoch` triggers no map fetch.** §2.1 has an attach at
+an epoch above the instance's fail `future epoch` and SHOULD
+trigger an immediate map fetch. *Not made:* the refusal is the
+whole of what happens, because the map is static (§14(18)). The
+instance stays at the epoch of the map it was started with, and
+an operator who wants it higher restarts it with a newer map
+file.
+
+### §14(22)
+
+**A map this instance may not adopt is refused at start.** §6.3
+has an instance reject a map whose epoch regresses or whose
+`monid` differs from its pin, and report the condition in
+`/status` as `epochregress=yes` or `monidmismatch=yes`. That
+reporting assumes a later refresh can still deliver a good map.
+Here there is no later map. *Not made:* `srvnew` refuses to start
+on a map `mapadoptable` rejects, naming the flags it set, so the
+instance never serves under a map it has refused — and
+`/status`'s two flags therefore always read `no` while the server
+is running. The identity comes from the same place: layer-a §3.4
+has the disk carry the identity, so the instance is the map
+record whose `uuid=` is the superblock's, and a map with no such
+record is refused too. §14(8)'s geometry check runs over the
+superblock `superselect` reads before the store is opened.
+
+### §14(23)
+
+**Four `/status` fields are omitted.** §2.2 makes `epoch=`
+normative and the rest SHOULD-present. `chunk=` is the smallest
+peer `msize` less headers; `underrep=`, `strays=` and `marks=`
+count local objects against the placement, against the peers that
+hold them and against the stale ledger's marks on this instance.
+None of the four can be computed without the peers and the
+reconcile pass §14(18) says are not built, and a zero would be a
+measurement this instance has not made. *Not made:* they are
+absent from the file rather than present and wrong. Five fields
+beyond §2.2's list are present because nothing else reports them:
+`objsnapopen=`, which §9 makes the server's half of `objsnap=`;
+the queue pool's `queues=`, `qdepth=`, `qpushed=` and
+`qdone=`, which §7 asks `/status` to report and which `Reqqueue`
+does not count for itself; `staged=`, the grains this process has
+reserved against §3.6's `stagetot`, which §3.6 asks `/status` to
+report and which is read straight off `Storestat.staged`; and
+`diverged=`, the count of layer-a §1.3's repairs this process has
+applied, which §1.3 requires to be
+"reported in `/status`" without naming a field, so the name is
+this server's. §14(15) has the rest of that record: the count is
+in memory and per process, and the durable `/lost kind=diverged`
+line is the open half. The fifth is `scrubnext=<ms>`, the
+milliseconds left until the scrub timer's next tick (§8): layer-a
+§7.5 has the pass run on a schedule and §2.2 names no field for
+when the next one is due, so an operator would otherwise have to
+infer it from a `job=scrub` line that has not appeared yet. It
+says when the schedule will next *look* — a tick that finds a
+pass already running starts nothing — and it is re-armed at every
+tick, so it counts down and begins again rather than reaching 0
+and staying there. It is a **lower bound** on the wall-clock
+wait and not a deadline: the timer counts its period in nominal
+ticks rather than off the clock, and every tick that oversleeps
+— `sleep` is a lower bound on the wait, with nothing bounding it
+from above — is time the count never charges, so the tick lands
+at or after the moment the field named and never before. At one
+per cent of overshoot per tick that is some three and a half
+hours over a 14-day period. The tombstone reclaim walk's timer
+counts the same way and drifts the same; it has no field of its
+own, so its drift shows only as a pass landing late. All of that
+is *implementation policy*: layer-a §7.5 asks for a pace and
+names no accuracy, and D26 makes each walk's period policy in as
+many words. `queues=` is the size of the hash the
+object ids land in — the ceiling §7 is about — and does not count
+the one reserved queue an operation that names no object is
+offloaded to; the other three count every request the pool took
+on, the reserved queue's included.
+
+### §14(24)
+
+**§2.1's role matrix has cells §2.1 does not state.** §2.1 grants
+`/repl`, `/rpc`, `/advert` and object reads to `role=repl`, and
+`/ctl`, `/rpc`, the status files and read-only `/obj`, `/meta`
+and `/tombs` to `role=admin`; it says nothing about which roles
+may reach the rest. *Not made; recorded here as this server's
+matrix*, which is one table in `srv/tree.c` with a column each
+for walk, open-for-read and open-for-write:
+
+- The status files — `/status`, `/map`, `/dirty`, `/stale`,
+  `/tombs`, `/lost`, `/jobs` — are `role=admin` alone, walk
+  included, because that is the only role §2.1 grants them to. A
+  client learns the epoch from the monitor (§6.3), not from here.
+- `/obj` and `/meta` may be **walked** by every role and **read**
+  — the directory read, which is the enumeration — by
+  `role=admin` alone, which is §2.1's read-only grant said
+  exactly. A client that could not walk through `/obj` could not
+  reach an object at all.
+- `/ctl` may be walked, opened and written by **every** role, and
+  the gate that refuses is §2.5's per-verb one. §2.5 requires
+  that "a verb issued on a fid whose role does not permit it MUST
+  fail with `permission denied`", which has meaning only if a
+  non-admin fid can hold `/ctl` open and write to it; §2.1's
+  grant of `/ctl` to `role=admin` is that same gate said the
+  other way round, since every row of §2.5's table is `admin`.
+- `/advert` is `role=repl` alone, read-only, walk included. §2.1
+  grants it to `role=repl` and says nothing about the other two:
+  it is the bulk version advertisement peers reconcile from
+  (§7.2), and what an operator wants of it is in `/dirty` and
+  `/stale`, which are admin-only.
+- `/obj/<oid>` and `/meta/<oid>` may be walked and opened for
+  reading by every role, and opened for writing — `/obj/<oid>`
+  alone, since §2.2 makes `/meta` read-only — by `role=client`
+  and `role=admin`.
+
+A matrix by role and file cannot state §2.1's operator rule,
+which is about the **name**: `role=admin` may create and write
+reserved `shoal.` ids and no others. Each row therefore carries a
+gate, run right after the role gate on open, create, remove and
+wstat, and before the row's cell on read and write — where there
+is no role gate to run after, 9P having settled the role at the
+open. A read and a write are gated because §6.4 F1 fences
+**operations**, and the operator fence F4 can go on while a fid is
+open: a fid opened before `fence on` would otherwise carry its
+grant past it. The gate of `/obj`, `/obj/<oid>` and `/meta/<oid>`
+answers three rules in this order:
+
+1. §2.1's operator rule: a `role=admin` create, write, remove or
+   wstat of an id that is not a reserved one is `permission
+   denied`. It is first because it reads the fid and the name
+   alone, and neither changes while the fid lives, so no later
+   state can make an operation §2.1 forbids permissible.
+2. §6.4 F3: `role=client` I/O on an instance whose own map record
+   says `up=no` or `status=out` is `down`. F3 is **live** here,
+   read off the static map (§14(18)), so it is a standing state
+   of the instance rather than one that moves under an open fid;
+   `up=heal` is not in F3's list, and the attach is not gated,
+   since §2.1 names no such refusal for it.
+3. §6.4 F1 and F4's fence: `fenced`, with the sole exemption §2.1
+   and F1 both name — a `role=admin` **read** of a reserved
+   `shoal.` id, which is what makes §8.6's monitor rebuild
+   executable. §2.1 grants admin *writes* of reserved ids only
+   while unfenced, so the exemption is the read alone.
+
+   A read of the `/obj` or `/meta` **directory** is not fenced
+   either, and that is a ruling rather than a quotation: F1
+   fences "every `role=repl` and `role=admin` read of an object
+   through `/obj` or `/meta`", and a listing is not a read of an
+   object. `/tombs` is the same operator inspection path (§2.2)
+   and F1 does not name it at all, so fencing the listing and not
+   the tombstones would be a distinction with nothing behind it.
+   Every **read** of a row that names an object stays fenced,
+   which is what F1 is for: a deposed primary must not serve an
+   object's bytes. A `Tstat` of `/obj/<oid>` is not one — it
+   serves the length, mtime and qid version §2.3 defines, and
+   runs no gate at all.
+
+Only the first of those three positions is derivable. Rule 1 is:
+§2.1's operator rule reads the fid's role and the name alone, and
+neither changes while the fid lives, so no later state can make an
+operation §2.1 forbids permissible, and placing it anywhere else
+would only answer a differently-spelled refusal to an operation
+that is refused either way. Rules 2 and 3 are a collision of two
+MUSTs: an instance that is `up=no` or `status=out` for itself
+**and** fenced owes a `role=client` read both F3's `down` and
+F1's `fenced`, and layer-a settles neither above the other.
+*Settled here as implementation policy:* `down` wins. It is the
+instance's own standing state, read off the map it was started
+with (§14(18)), while the fence is the one gate an operator moves
+under an open fid — and the two answers send the client to
+different places. layer-a §0 classes `fenced` as **retryable**,
+which a client library must retry with bounded backoff after
+re-reading the map, and `down` as a **redirect**, which says only
+that this instance may not serve and has the client re-evaluate
+placement. F3's condition is standing state that no retry can
+clear, so `down` is the answer that moves the client to an
+instance that can serve it; answering `fenced` there would cost it
+a backoff loop against an instance the map has taken out of
+service. A conforming implementation may answer `fenced` instead.
+
+`/repl` and `/rpc` carry a gate of their own, and it is the fence
+alone: F1 fences "every `/repl` and `/rpc` operation", which is
+carried here as every open, read and write of those two rows —
+and the remove and wstat that reach the same gate — rather than
+the open alone. A `Twalk`, a `Tstat` and a `Tclunk` run no gate,
+so F1's "every operation" reaches as far as the gate does and no
+further. The other two rules are not theirs — the operator rule
+is about an object's name, and F3's `down` is about `role=client`
+I/O, which neither row admits.
+
+A `role=client` create of a reserved id is §1.1's `reserved
+name`, and the create body is what answers it: the gate's
+operator rule asks about `role=admin` alone, so a client's create
+passes the gate and is refused on the name below it (§2.1, §2.6).
+
+### §14(25)
+
+**An attach specifier missing a required attribute answers `bad
+aname`.** §2.1 makes `epoch` REQUIRED for `role=client` and
+`peer=` REQUIRED for `role=repl`, and gives the attach no error
+for their absence; the only attach error it names for the
+specifier is `bad aname`, for one that is unparseable. *Not
+made:* an absent required attribute, a repeated attribute, an
+unknown attribute, an unknown role spelling and a malformed
+`epoch` are all `bad aname`. The grammar is closed, so an unknown
+attribute is not ignored the way an unknown map attribute is
+(§3.1). A `peer=` on a role that does not need it parses and is
+ignored, because the grammar permits it on any attr list. The
+order of the attach's refusals is: the specifier, then the msize
+floor, then the epoch compare, then the `role=repl` membership
+check.
+
+### §14(26)
+
+**`fence off` is refused only under a lease fence.** §2.5 listed
+`fence off` among the verbs that MUST fail `fenced` while the
+instance is fenced, and §6.4 F4 makes `fence off` the only way to
+clear an operator fence. Read together they made an operator
+fence permanent: the verb that clears it was refused because it
+was in force. *Made:* §2.5 now scopes that refusal to the
+**lease** fence, which is the fence a deposed instance carries
+and the one `fence off` MUST NOT clear anyway, so the rule §2.5
+is protecting survives without F4 becoming one-way.
+`decisions.md` D25 carries the argument. The refusal itself is
+unreachable in this build: the lease half of the fence can never
+be raised while the map is static (§14(19)), so `fence off` always
+clears the operator fence here. The check that carries the rule is
+in place and answers `fenced` the moment a refresh loop gives F1 a
+real clock.
+
+### §14(27)
+
+**A ctl verb naming a malformed oid answers `bad object
+name`.** §2.5 answers a known verb with bad arguments `bad ctl`;
+§2.6 makes `bad object name` the answer to "any operation naming
+an oid that violates §1.1". *Not made:* the more specific string
+wins, so `verify` and `drop` — and every later verb that names an
+object — answer `bad object name` for an id §1.1 forbids and `bad
+ctl` for every other argument fault, including the wrong number
+of them. §2.5's error column for `verify` and `drop` lists `bad
+ctl` and not `bad object name`, so a client reading that column
+alone would not expect the more specific one.
+
+### §14(28)
+
+**A multi-element walk cannot carry a §2.6 error.** §2.6 makes
+`no such object` the answer to a walk of an id nothing holds, and
+`object deleted` the answer to a walk of a tombstone. 9P answers
+a walk that failed after its first element with a **partial**
+`Rwalk` and no error at all, and `lib9p` implements exactly that.
+*Not made:* a one-element walk from an `/obj` or `/meta` fid —
+which is what a client library holding such a fid issues, and
+what an operator's `ls` resolves to — answers §2.6's string; a
+two-element walk from the root answers a partial `Rwalk`, and the
+client learns only that the name did not resolve. The rule is
+9P's and no server can hold both halves at once.
+
+### §14(29)
+
+**Two local error strings, and what marks them.** §3.7 makes the
+mapping rule normative — a §2.6 condition answered with §2.6's
+prefix and nothing else, an internal or device error never
+beginning with one — and leaves what the server does with an
+internal string to the server. *Not made; recorded here as this
+server's policy:* every error that is not a §2.6 condition goes
+on the wire under the prefix `shoalsrv: `, which shares no prefix
+with any §2.6 entry, so the marked set stays prefix-free against
+§2.6's and the rule is visible to a client rather than merely
+intended. `store closed`, `store condemned: …`, `i/o error`,
+`stage expired` and the `Eobj:` family are that case. A file or a
+ctl verb whose content is not built answers the single local
+string `shoalsrv: not built`, **after** its role gate, its row's
+gate and the fence, so the gates are complete and testable before
+the content is. A `Tread` and a `Twrite` have no role gate of
+their own — 9P settles the role at the open, which is where
+§2.1's matrix is applied — and the row's gate runs on them as it
+does on an open (§14(24)). A `Tremove` or a
+`Twstat` of the `/obj` and `/meta` directories themselves, and of
+`/repl` and `/rpc` — no cell of any of those rows answers one,
+which §2.4 does not define — and
+the ctl verbs `pull`, `push`, `reconcile`, `advert`, `refresh`
+and `register` answer it today; the status files, the two
+directories' opens, reads and creates, the object rows entire,
+the two peer channels' opens, reads and writes, and
+the other ctl verbs are built and answer their own. A caller sees
+it only where those gates pass: a `role=admin` create or write of
+an id that is not reserved never reaches it, because §2.1 makes
+that `permission denied` (§14(24)), and neither does anything F3
+or the fence refuses.
+
+The same marking is what keeps §5.4.1's `interrupted` apart from
+the device's. A flushed request is answered `interrupted`, the
+word `reqqueueflush` gives a request it removed from a queue; a
+device call aborted by a note with no `Tflush` behind it is an
+error this server did not anticipate like any other, so it is
+answered `shoalsrv: interrupted`. §7 unwinds both into the whole
+of step 7 — what the request had staged is discarded either
+way — but only the queue's flush flag says a request was
+flushed, and the two answers keep that distinction where a
+client can see it.
+
+### §14(30)
+
+**`forget` is background work, which §2.5 does not say it is.**
+layer-a §2.5 marks `scrub` as starting a job and says nothing of
+the kind about `forget <iid>`, whose plain reading is that the
+records are gone when the `Rwrite` comes back. Each record it
+discards is one `dirtydel`, which is one durable commit (§2.6),
+and the dirty region holds as many records as the disk was
+formatted for — so a `forget` answered on the service loop parks
+that loop for that many commits, and layer-a §5.4.1 requires a
+`Tflush` to be answerable throughout. It cannot be a queued row
+either: a queued row's `argv[0]` is an oid the framework hashes,
+and `forget`'s is an instance id. *Not made:* the verb answers
+success once the pass is accepted, in §2.5's own words for the
+verbs that do start work, and `/jobs` carries a `job=forget` line
+until the records are gone. An operator who reads `/dirty`
+immediately after the `Rwrite` may still see them. What the verb
+achieves is the discard alone: §7.1 has it mark the peer
+`fullsync`, the engine has no setter for that flag, and §9
+records that nothing clears it and that a peer is registered with
+it already set — so the coarse half of §7.1's meaning is in force
+for every peer before the verb runs.
+
+Being a pass gives `forget` no bound of its own: `scrub` is kept
+to one pass per index by a flag, but `forget <iid>` names a peer,
+and a client could write it once per id it can spell — each write
+a proc holding a dirty snapshot and one of the jobs the shutdown
+waits on. *Not made:* **twelve passes may run at once**, counted
+over every verb that starts one — `scrub`, `reclaim` and
+`forget`, so `job=` at `/jobs` carries one of those three — and a
+verb that would start a thirteenth is refused with the local
+`shoalsrv: too many jobs` rather than accepted. So is a pass the
+reclaim timer would start (§14(39)), which is the one pass no
+verb asked for. §2.5's error column for these verbs names
+`fenced` and `bad ctl` and neither covers this, so the refusal is
+a local string (§14(29)); the number is implementation policy.
+`/jobs` renders **every** job on the list, which §2.2's "one line
+per running or queued background job" requires and which the cap
+bounds the cost of.
+
+**One line shape for all three passes.** §2.2 fixes one record
+per job and leaves the fields to the implementation, and the
+fields here are one set rather than one per verb — so a reader
+parses one line and a pass's counters are read the same way
+whichever verb started it. What that costs is fields that stand
+still: a `job=reclaim` line's `rate=` is the scrubber's pace and
+the walk reads no grains, and its `bad=`, `skipped=` and
+`dropped=` stay 0 for the whole run, because the walk verifies
+nothing, pushes nothing through a queue and discards nothing
+(§14(31)). `done=`, `total=`, `reclaimable=` and `err=` are the
+four that move on it. The alternative — a line shape per verb —
+buys an operator nothing a constant field does not already tell
+them, and costs every reader of `/jobs` a second parse. Policy,
+like the rest of the line.
+
+A pass has no client to answer and this build has no operator log,
+so a walk that broke off — a failed index read, a failed
+`dirtydel`, a snapshot that would not open, an object whose grains
+would not read — reported success by saying nothing. *Not made:* a
+pass records what it gave up with, and `/jobs` renders it as a
+trailing **`err=<string>`** on that job's line, present only when
+there is one and last on the line because the string may hold
+spaces. §2.2 makes `/jobs`'s format implementation policy beyond
+its being one record per line, so the field is policy entire. The
+same record is what says a count on the line is not the whole
+store's: a reclaim pass cut short leaves `reclaimable=` over a
+prefix of its snapshot, which is indistinguishable from
+`reclaimable=` over the whole of it without the mark (§14(31)).
+
+A **per-object** read failure is a failure of the pass and not the
+end of it: the scrub records it and walks on, since one object
+that would not read says nothing about the next and stopping would
+leave the rest of the index unverified as well. That is the one
+way a pass reaches the end of its walk carrying an `err=`. An
+object that has merely **gone** between the index read
+and the queue is not a failure at all: the walk reads the index
+outside every queue and its unit is ordered behind whatever that
+queue held, so a delete or a drop in between is the ordering
+working. The engine's two answers for such an id — `no such
+object` and `object deleted` — are told apart from a read failure
+by the string, and `/jobs` counts them at **`skipped=<n>`**
+(policy, like the rest of the line).
+
+### §14(31)
+
+**The scrub's pace is this server's (§8; layer-a §2.5,
+§7.5).** layer-a §7.5 leaves
+`scrubdays` and the rate to the implementation and sizes its own
+example at "a default near 14 days ... ~4 MiB/s on a 4 TB disk".
+*Not made:* `scrub rate=<n>` is in KiB/s as §2.5 says, the
+default is 4096 KiB/s so that an operator who sets nothing gets
+layer-a's own sizing, and the pace is over the bytes hashed —
+each object charged its own `len` plus a 1 KiB floor, because an
+object of no bytes still costs a queue push and an index read.
+`scrub` with neither `start` nor `stop` changes nothing and
+succeeds; a `start` while a pass runs is accepted and starts
+nothing, since the job asked for is already running; the two
+words are read in §2.5's own order and each at most once, so a
+line that reorders or repeats them is `bad ctl`.
+
+A `start` while a pass is **stopping** — told to stop and not yet
+wound down — is refused instead, with the local `shoalsrv: scrub
+stopping` (§14(29)), because the job asked for is not running and
+is not going to be: that pass reads the flag between two objects
+and gives up. *Considered and rejected:* clearing the stop flag so
+that the pass carries on, which races the pass's own read of it —
+told before, it walks on; told after, it has already broken off —
+and a verb whose effect turns on that race cannot be described to
+a client. The `rate=` on a refused line stands, as it does for the
+other refusals.
+
+§9's tombstone reclaim is a pass of its own, on its own timer and
+under its own verb; §14(39) has the decision and what it costs.
+What stays here is the walk itself, which is the same walk either
+way.
+
+**The walk counts and discards nothing.** layer-a §1.5 licenses a
+discard only when **all three** of its conditions hold. Two are
+local and are what the walk tests: condition 2, `tombdays` of
+retention since the entry's `mtime`, read from the map header
+(§3.1) because the engine does not hold it; and condition 3, the
+map epoch strictly above the entry's `wepoch`. Condition 1, full
+confirmation from every instance in the map whose `status` is not
+`dead`, is **open**: this build has no outbound peer client
+(§14(18)), so no instance has confirmed anything and condition 1
+blocks every discard. §1.5 names discarding on 2 and 3 alone as
+the first draft's unsound rule and the resurrection hole it
+leaves — a holder absent since before the delete returns with the
+live copy, and absence loses arbitration (§1.3). *Not made:* the
+walk reports instead. `/jobs` carries `reclaimable=<n>`, the
+tombstones past conditions 2 and 3, which is the number of
+discards the replication surface will have to confirm; every
+record stays where it is, and `/tombs` still lists it.
+
+A reclaim walk that is itself cut short — `reclaim stop`, or the
+shutdown, read between its entries — has counted a prefix of the
+snapshot. *Not made:* such a walk records `shoalsrv: stopped`
+through the
+same `err=` §14(30) gives a pass that gave up, so `reclaimable=`
+is read beside an error rather than as the whole store's answer.
+The count it did reach is left on the line, since a prefix marked
+as one is worth more to an operator than no number at all. One
+string covers both causes: what has to be known is that the
+number is a prefix, not which of the two cut it short. `done=`
+and `total=` are the walk's own entries and not the index's
+slots, so a prefix shows there too — but a `done=` short of
+`total=` is also what a walk still running reads, and the mark is
+what says the walk is over.
+
+The walk
+reads the tombstones through a §9 snapshot of its own and holds it
+for its whole run, so it occupies one of `objsnapmax`'s slots and
+`/status`'s `objsnapopen=` counts it: an operator who watches that
+field climb by one with a `job=reclaim` line at `/jobs` is
+watching the walk, not a client. When the replication
+surface lands it adds condition 1 and §1.5's execution — `op=
+discard` to every confirming instance, this instance's own record
+removed last — and every discard then goes through that oid's
+queue, as the scrub's own reads do.
+
+### §14(32)
+
+**`newmonid` cannot replace a pinned `monid`, and nothing logs
+it (layer-a §2.5, §6.3).** §2.5 has the verb *replace* this
+instance's pinned `monid` and MUST log it. The engine's publisher
+for that value is `monidpin`, which pins a value on a store that
+has none and refuses a **different** one on a store that has
+(§2.2); every serving instance has one, since start-up pins the
+map's. *Not made:* the verb is built as far as that call reaches
+— the spelling, §2.5's gates, the durable publish and `/status`'s
+`monid=` — and a value that differs from the pinned one is
+refused with the engine's own words, which carry no layer-a §2.6
+prefix. What §2.5 asks for needs a re-pin in `lib/` that does not
+exist. The log is the second half of the gap: this build has no
+operator log at all, so the record of the verb is the change to
+`/status`'s `monid=`.
+
+### §14(33)
+
+**A directory read's cursor is the server's, behind lib9p's own
+offset guard (§9).** §9 addresses a snapshot's entries by
+position so that a server can map a `Tread` offset onto an entry
+and restart from 0 on a re-read. lib9p's `dirread9p` cannot do
+that here: it regenerates entry *n* per `Tread` from the
+generator's index, and §9's two *gone* conditions mean the *n*'th
+entry is not the entry it was, so a listing addressed by entry
+number would skip or repeat around a discarded one. *Not made:*
+the `/obj` and `/meta` rows carry their own (offset, position)
+pair on the fid. lib9p refuses a directory read at an offset that
+is neither 0 nor where the fid left off before the row's read
+cell is reached (`/sys/src/lib9p/srv.c`'s `bad offset`, against
+its own `Fid.diroffset`), so the cursor's own refusal is behind
+that guard on the wire — reachable only where the two can
+disagree, which is a read this server answered `interrupted`
+after it had advanced the cursor. The cursor keeps the offset the
+previous read started at and rewinds to it for exactly that case.
+
+### §14(34)
+
+**The write path with no peers: one placement member acks alone,
+and any other member is `degraded`.** layer-a §5.4 step 4 sends
+the operation to every acker and step 5 resolves the ack set;
+§14(18) leaves this build with no peer client, so nothing is ever
+sent. *Not made; recorded here as what the server does:* `M` —
+every member of `P(o)` other than this instance that has not
+durably committed the update — is computed from the map and is
+every other member there is. With `replicas=1`, or wherever
+placement yields this instance alone, `M` is empty and step 5's
+fast path commits: the write is acked on one disk, which is what
+`mincopies=1` licenses. With any other member in `P(o)`, `k` is 1
+and step 5a owes a durable stale mark at the monitor **before**
+the primary may proceed; there is no monitor client, so that
+round trip cannot be made and step 5a's own rule sends the
+operation to step 7 — `degraded` (§6.5), whatever `mincopies`
+says. A placement with any member other than this instance
+therefore refuses every client write, create, truncate and remove
+until the monitor client exists: liveness is not consulted, so a
+mirror whose peer is `up=no` and a healthy `replicas=2` pair are
+refused alike. Reads are unaffected, not being on that path. T1
+maps use `replicas=1` for that reason.
+
+The four client mutations take that path; an operator's write of
+a reserved `shoal.` id (§2.1) does not, being §8.6's rebuild path
+and not §5.4's client write. §2.4's `create` is the one of the
+four that stages nothing on its fid: the fid it is issued on is a
+directory fid whose state is the enumeration's until the create
+succeeds, so the key it chooses travels to the one engine call
+that publishes it and no stage of it exists for step 7 to find.
+
+**A `Tcreate` and a `Topen` CAN be pipelined on one `/obj` fid,
+and the cells refuse the second.** `lib9p` refuses each of them on
+an open fid from `Fid.omode`, which its `ropen` sets only once the
+open has answered; this server offloads the `/obj` open to a
+queue, so a `Tcreate` sent behind a `Topen` on the same fid — or a
+`Topen` sent behind a `Tcreate` — passes that guard and both cells
+run, on two queue procs at once. Accepting both would move the fid
+to the created object *and* install a listing's snapshot on it,
+and `lib9p` would then write the loser's `qid` and mode over the
+winner's. *Not made; recorded here as what the server does:* the
+create cell refuses a fid an open has already answered on, a fid
+that holds a listing's state and a fid another create is moving,
+and the open cell refuses to install over a fid a create has moved
+or is moving; both answer `lib9p`'s own `9P protocol botch`, which
+is the string `lib9p` answers when it *can* see the conflict, so a
+client cannot tell the two refusals apart. The create claims the
+fid before its first engine call and the open tests that claim
+under the lock it installs under, so exactly one of the two wins
+whichever way the procs interleave; an open that arrives while a
+create that then fails holds the claim is refused too, which is
+the same client that pipelined the pair. A create that succeeds
+gives the directory fid's snapshot back through `srvfidgive` — the
+fid's own hooks, run before the fid is the object's — and a create
+that fails leaves the fid holding what it held.
+
+A second `Topen` is not that case and is not refused: it leaves
+the fid a directory fid, and the open cell's own give-back is
+what releases the first open's snapshot before the second's is
+installed. That give-back is why the create reads `Fid.omode` too
+and not the fid's state alone: it runs outside the fid's state
+lock, so a second open leaves the fid holding nothing between the
+give-back and the install, and a fid with an empty state slot and
+no create moving it is what a create sees whether it arrived
+first or third. `Fid.omode` is set once an open on that fid has
+answered, so it is what tells the third message from the first —
+`lib9p`'s own guard, read one message later than `lib9p` reads
+it, which is what offloading the open costs this row.
+
+### §14(35)
+
+**No currency check is made, so `cur=` is 0 and `ready=` is
+`no`.** layer-a §5.1 serves a `role=client` read only from an
+instance that is (a) the serving primary, (b) past the handoff
+grace and (c) current for the object, and §5.4 step 1 asks the
+same of a write. A currency check is `op=meta` to every witness
+(§5.2), which needs the peer client §14(18) says is not built.
+*Not made:* clause (a) is computed from the static map and IS
+enforced — a `role=client` operation on an object this instance
+is not the serving primary for answers `not primary: <iid>`,
+§2.6's own detail form — and clauses (b) and (c) are not
+evaluated at all. The instance serves the copy it holds. So
+`/meta`'s `cur=` reads 0 for every object, which is the value
+§2.4 provides for ("or `0`"), and `ready=` reads `no`: an
+instance that has completed no check is not ready under (c), and
+the field is advisory. The two are the same fact said twice, and
+both become live with the first peer client.
+
+`/meta`'s two computed fields have an empty case §2.4 does not
+spell. A map in which no node places at all leaves `P(o)` empty,
+and one in which no member of `P(o)` is `up` has no serving
+primary (§4.3) — `object unavailable` to a client, and still a
+line an operator may read. *Not made:* `placement=` and
+`primary=` render `-` there, because §0 makes the record one
+`attr=value` line and an attribute with no value at all is not
+one. A `-` names no instance: §3.3's node names carry no `.`, so
+every iid has one.
+
+§5.2's own escape hatch is unreachable here for the same reason.
+Clause 2 has an instance that does not hold the `E−1` map either
+fetch `/maps/<E−1>` from the monitor or substitute every instance
+with `status` ∈ {new,in,out}; clause 4 and the skip rule take no
+substitute at all. That fetch is the **server's** obligation and
+not the map library's — `mapwitness` (D22) answers on the maps it
+is handed and substitutes for clause 2 alone — and with no
+monitor client there is no fetch. Were a check made here it would
+evaluate clause 4 on `P(o)` at `E` alone, which is what §5.2
+prescribes when the `E−1` map is absent.
+
+### §14(36)
+
+**§2.4's "a write on a fid opened `OREAD`" cannot be answered
+`bad open mode`.** §2.4 makes that refusal a MUST. `lib9p`
+answers a `Twrite` on a fid whose `omode` is not `OWRITE` or
+`ORDWR` itself, with its own `9P protocol botch`, before
+`Srv.write` is reached (`/sys/src/lib9p/srv.c`, `swrite`), so no
+server built on `lib9p` can hold this half of the rule. *Not
+made:* the client is told the same thing in `lib9p`'s words. The
+rest of §2.4's mode rules are the row's own and are answered as
+§2.4 spells them: `ORCLOSE` and any mode that is not `OREAD`,
+`OWRITE` or `ORDWR` with or without `OTRUNC` are `bad open
+mode`, and `DMDIR`, `DMAPPEND`, `DMEXCL` and `DMTMP` on a create
+are `bad create mode`. This is §14(28)'s shape: a rule 9P's own
+layer answers first.
+
+### §14(37)
+
+**The per-fid stage bound shortens a client write rather than
+refusing it.** §3.6 bounds one `/repl` fid to `stagemax` staged
+grains and fails a chunk that would exceed it with `disk full`.
+A client `Twrite` is not a chunk: §2.4 lets a server answer a
+**short write** and requires clients to loop, and §5.5 makes that
+how a primary bounds one operation to what fits one peer message.
+*Not made; recorded here as this server's policy:* one accepted
+write covers at most `stagemax` checksum blocks and is answered
+short at that boundary, so the bound is back-pressure and not a
+refusal. `disk full` is still what a fid that already holds a
+stage is told — one stage to a fid, which is §14(42)'s refusal —
+and that is the replication surface's case, where a chunk's
+offset is the sender's and shortening would publish a hole.
+
+**The quantity bounded is not §3.6's.** §3.6's `stagemax` bounds
+the grains a `/repl` fid holds RESERVED, and a client `Twrite`
+reserves none: it stages the key §5.4 step 3 chose and commits
+from the request's own buffer, so the stage of a client write
+holds no grain at all. What the 9P server bounds with that same
+configured number is the count of **checksum blocks one accepted
+write may cover** — its own policy, named as such, sharing the
+value because the two bound the same appetite for one operation.
+The process-wide `stagetot` bounds reservations and is the
+engine's, enforced in the store over the handles `stageopen`
+makes; it became live with the `/repl` surface (§5.5), whose
+stages reserve, and `/status` carries a `staged=<grains>` row
+read straight off `Storestat.staged`. Over a `/repl` fid the
+grain bound is the ENGINE's to enforce, per handle and over the
+whole of one transfer; one handle to a fid is what makes that
+§3.6's per-fid bound, and the 9P server keeps no count beside it.
+§14(42) has that and the one chunk the server weighs itself.
+
+**Which string a client sees when its staged update goes.** A
+`Twrite` whose own request was flushed is answered `interrupted`
+(§14(14)). One that finds its stage gone for any other reason —
+step 7 for a *different* request on the same fid, or the idle
+sweep — is answered this server's own
+`shoalsrv: staged update discarded`, which carries no §2.6 prefix
+because nothing §2.6 names has happened: the update was neither
+applied nor refused on its merits, and the client retries. The
+engine's `stage expired` is the same condition said to the other
+kind of owner — a `/repl` sender CONTINUING a transfer whose
+earlier chunks are gone (§3.6) — and a client operation continues
+nothing, so the two never reach one caller.
+
+### §14(38)
+
+**A `Twstat` that sets a field other than `length` carries no
+§2.6 string.** §2.4 requires every other settable field to be
+rejected and names a condition for one of them alone —
+`no rename` for `name`. Nothing in §2.6 fits `mode`, `mtime`,
+`atime`, `uid`, `gid` or `muid`, nor the `type` and `dev` that
+`stat`(5) makes don't-touch on every `Twstat`. *Not made:* the
+rename is `no rename` and the rest are refused with this server's
+own `shoalsrv: only length may be set` (§14(29)); a request that
+carries a `type` or a `dev` is asking for something this server
+will not do, not naming a field to ignore. `qid` is the third
+don't-touch field and is not this row's to refuse: `lib9p`
+answers a `Twstat` whose `qid` differs from the fid's own with
+its own string before `Srv.wstat` is reached
+(`/sys/src/lib9p/srv.c`, `swstat`), which is §14(28)'s shape
+again, and a `qid` equal to the fid's sets nothing. A `Twstat`
+that sets nothing at all is 9P's own sync of a fid and succeeds,
+changing nothing.
+
+### §14(39)
+
+**The tombstone reclaim walk is a job of its own, with a verb
+and a timer (§9; layer-a §2.5, §1.5).** D26 tied the walk to the
+end of a `scrub` pass so that §2.5's ctl grammar would not have
+to change. That couples a walk measured in seconds to a pass
+layer-a §7.5 itself sizes at "a default near 14 days": a mass
+delete's space is reported only after a whole scrub, a `scrub
+stop` forfeits the walk with the pass that carried it, and no
+tier below a full pass can exercise it at all. *Made:* layer-a
+§2.5 carries a `reclaim [start|stop]` row, admin, with `start` in
+the fenced set, and the walk is a background job like the other
+two — `jobstart`, a `job=reclaim` line at `/jobs` with its
+`reclaimable=` and its `err=`, the same twelve-pass cap
+(§14(30)), the same stop mark and the same duty to test the
+shutdown between entries. D26 carries the decision and the wire
+change it is.
+
+**`start` is fenced and `stop` is not.** §2.5's fenced set is
+"every verb that mutates data or replication state" and the walk a
+`start` asks for will: the discard is what it is a walk for, and a
+fenced instance is one whose map may be stale — which is the map
+`tombdays` and the epoch are read from. `start` is fenced today,
+while it only counts, so that the set does not have to change
+under a client when condition 1 becomes answerable. `stop` mutates
+nothing — it raises a flag a running walk reads between two
+entries — and an instance just fenced is where an operator most
+wants the walk it started stopped, so it is answered while fenced
+as `scrub stop` is. layer-a §2.5's fenced set names the two forms
+apart for that reason, and the ctl row here is outside the set
+with the gate for `start` in the verb's own body, which is how
+`fence off`'s carve-out is built (§14(26)).
+
+**The timer, and its period.** A pass runs every `tombdays`/2,
+which is layer-a §8.3's own cadence for the `bump` that makes
+§1.5's condition 3 reachable: the walk waits on the epoch moving
+past each tombstone's `wepoch`, so looking oftener than the epoch
+moves asks a question whose answer cannot have changed. The
+period is **implementation policy**, and so is the floor under
+it: a map may carry `tombdays=0` — the cutoff is then the present
+(§14(31)) — and `tombdays`/2 is then no period at all, so the
+timer is floored at twelve hours, which is what the shortest
+non-zero retention a map can carry gives. The first pass comes
+one period after start-up rather than at it, so that an instance
+restarted often does not walk its index at every start.
+
+**What the verb does not do, and how `scrub` reads the same
+way.** `reclaim stop` stops the pass that is running; it does not
+turn the timer off, and the next tick starts a pass as a `reclaim
+start` would. §2.5's form has two words and neither names a
+schedule, and an operator who wants the walk off for good has no
+verb for it — which costs a walk of the tombstone snapshot per
+period and no durable change, since the walk discards nothing.
+
+`scrub` reads exactly that way, and now for the same reason
+rather than by accident: the scrub has a schedule of its own (§8)
+and `scrub stop` stops the pass that is running, leaving the next
+tick to start another, while `scrub start` asks for a pass now
+and leaves the timer where it was. *Considered and rejected:* a
+`stop` that holds the schedule until the next `start`, which is
+the other reading of two words that name no schedule. It makes
+`stop` a durable mode change spelled like a cancellation, leaves
+an instance silently unscrubbed with nothing in `/status` or
+`/jobs` to say so — layer-a §7.5 has the pass run continuously,
+so an instance that has quietly stopped is one that has stopped
+meeting §7.5 — and gives the two verbs different meanings for one
+word. An operator who wants the scrub cheap has `scrub rate=`;
+one who wants it off has `-d` and a number of days. The timer is
+not gated by the fence either: it starts no discard while
+condition 1 is unanswerable, and what the fence governs is
+`start`, which is the surface §2.5 has.
+
+**What it is not.** The timer proc holds none of §9's background
+jobs, because it makes no engine call — the pass it starts holds
+one for its own run — so the shutdown waits for the proc
+separately and before the jobs, since it is one of the two things
+that could still start one. The other is the scrub's own timer,
+which is this one's twin: layer-a §7.5's "continuously" is built
+the same way, and §8 has its period, its first pass and what a
+tick landing on a running pass does. That schedule is §7.5
+implemented rather than a deviation, so it has no item of its
+own; what is policy about it — the period, the flag over it, and
+that the first pass comes one period in — is recorded there and
+in §14(23) for the field that reports it.
+
+### §14(40)
+
+**A `Tread` of `/repl` is end of data.** §5.5 defines no read of
+the channel: it is one-way, and the reply to an operation is the
+`Rwrite` that carries it. §2.1 still grants `role=repl` read
+access to the row, so a fid opened `ORDWR` — which a sender that
+treats both channels alike will open — can be read. *Not made;
+recorded here as what the server does:* the row fills a read cell
+that answers count 0. The alternative is a row with no read cell,
+which answers `shoalsrv: not built` (§14(29)) — and that would be
+a lie about a file that is built, on an operation that has
+nothing to return rather than nothing to run.
+
+### §14(41)
+
+**§5.6's two rules about a second `Twrite` compose, and what
+"destroyed" means for a response already read.** §5.6 says "a
+second `Twrite` before the response is read MUST fail with `bad
+ctl`" and, four paragraphs on, "a buffered response is destroyed
+by the next `Twrite` on that fid and by the `Tclunk`, and by
+nothing else". These do not contradict each other: the first
+governs a response **nobody has read**, the second one that
+**has** been, and between them they cover every `Twrite` a fid
+can take. *Not made; recorded here as this server's reading of
+the composition, which is what it implements:* a `Twrite` while a
+request is outstanding, or while a prepared response is still
+undelivered, is `bad ctl`; a `Twrite` after the delivery throws
+the bytes away and takes the fid for the next exchange; and a
+`Tread` after the delivery answers count 0, which is §5.6's own
+rule and what makes a delivered response invisible rather than
+absent. Destroying an invisible response changes nothing a caller
+can observe, so the second rule is redundant rather than dead:
+what it settles is that the server MAY stop holding the bytes,
+and where the fid's memory goes back. This server holds them from
+the delivery until that next `Twrite` or the `Tclunk` and no
+longer.
+
+### §14(42)
+
+**One `op=full` transfer to a `/repl` fid at a time, and the
+per-fid bound is charged per chunk.** §3.6 has a stage handle
+"created by the first chunk of an `op=full` for an object on a
+`/repl` fid" and owned by that fid, which does not say how many
+objects one fid may have in flight; the per-fid state this server
+keeps is a single slot. *Not made; recorded here as what the
+server does:* a chunk naming a second object while a transfer is
+staged is refused `disk full`, and a sender that wants two
+transfers at once opens two fids — which §5.5 already has it do
+per peer and which costs nothing. `disk full` is a pick from
+layer-a §2.6's set and not a refusal §3.6 defines for this:
+what §3.6 and §5.5 bound is the SPACE a fid may hold staged, and
+neither addresses how many transfers may be in flight on one, so
+§2.6 has no string that names this refusal exactly. `disk full`
+is the nearest of the set: what it tells a sender to do — stop
+pushing here and come back, or come back on another fid — is
+what this refusal wants from it, and the alternative, `bad ctl`,
+would blame a header that is well formed.
+
+That single slot is also what makes §3.6's per-**fid** grain
+bound the engine's per-**handle** one: the store charges
+`stagemax` against the handle, grain by grain, and refuses the
+chunk that would pass it with `disk full`, so with one handle to
+a fid the two are the same bound. The 9P server keeps no count
+beside it, with one exception it cannot avoid: the opening chunk
+of a transfer arrives before any handle exists to charge, so the
+server weighs that chunk's own grains against `stagemax` itself
+and answers `disk full` when they already exceed it. Every later
+chunk is the engine's to charge. `stagetot` and `/status`'s
+`staged=` report the same reservations across the process.
+
+**What a `force=1` repair records.** §5.5 has a receiver that
+applies one record the event in `/lost` as a divergence, and §1.3
+adds "reported in `/status`". *Not made; recorded here as what the
+server does:* the receiver counts it, at `final=1`, when `force=1`
+was applied over a copy it holds at an **equal** key whose `csum`
+differs from the one the operation leaves. An equal key with an
+equal `csum` repairs nothing, and a lower local key is an ordinary
+heal that needs no `force` at all; neither is §1.3's case. Nor is
+a push over a copy that fails local verification, which
+contributes no key to be equal to (D14) and is §7.5(3)'s
+reconcile. The count is in memory and per process, rendered as
+`/status`'s `diverged=`; the durable `/lost kind=diverged` line is
+the open half, and §14(15) says what it waits on.
+
+### §14(43)
+
+**`stage expired` is answered once, and the refusal is what takes
+the dead stage out of the slot.** §3.6 has the idle sweep mark a
+stage expired and leave the memory to the fid's clunk, and
+refuses "a chunk or a `final=1` on an expired stage" with `stage
+expired` — telling the owner to discard it and start over, which
+is free. A dead stage left in the slot would refuse that restart
+with the same string for as long as the fid lived. *Not made;
+recorded here as what the server does:* the chunk that is told
+`stage expired` takes the dead stage out of the slot, so the next
+chunk on that fid starts a fresh transfer. A sender that had
+pipelined chunks behind the refused one therefore starts its next
+transfer part-way through the object; the resulting-`csum` check
+at `final=1` is what refuses that transfer, so the cost is one
+wasted round and never a published object with holes in it. A
+chunk whose engine write FAILED is not this case and leaves the
+stage where it is: §3.6 names the triggers for a stage whose
+`final=1` has not been attempted "and for no other", so such a
+transfer ends with the fid's clunk or with a `final=1`.
+
+**One refusal leaves the slot where it is: one over a stage
+another handler is inside a step on.** That handler is what clears
+it a moment later, and the next chunk on the fid still starts
+fresh because that clearing runs before it. Which step of the
+handler clears it depends on what the chunk still owes. For a
+chunk in the middle of a transfer it is the look its engine write
+returns to. For a `final=1` chunk whose write went through the
+look keeps the mark set, because that chunk holds the stage across
+the arbitration and the commit, and the give-back behind the look
+is what clears it — unless the stage was already dead when that
+look ran, in which case the look answers `stage expired` and
+clears the mark itself, like any other chunk's ((44)). A `final=1`
+chunk whose write FAILED asks for no mark to be kept either: its
+look clears the mark and leaves the stage in the slot for a later
+chunk or the fid's clunk, which is the paragraph above. For
+the chunk that OPENS a transfer there is no look at all in the
+window this exception covers — it runs between the stage and the
+handle — so what clears it is the give-back behind an arm that
+finds the stage already gone. What the exception protects is the
+handler in the middle: a refusal that took the slot would free the
+handle under the engine call it is an argument of, or free the
+stage itself under the arm that is about to store that handle in
+it. `busy` is what says a handler is inside a step, and it is set
+from the moment the stage is made and not from the moment it holds
+a handle — the opening chunk is inside such a step too, and what a
+slot taken from under it strands is the reservation its handle was
+about to be stored in. (44) is the same rule said to the flush
+hook, which meets such a stage from the other side.
+
+### §14(44)
+
+**The flush hook leaves the engine handle of a stage a chunk is
+inside.** layer-a §5.4.1 step 7 discards what the flushed fid
+staged, and the hook does it by stripping the handle and parking
+it for the drain to release (§3.6). A `/repl` chunk passes that
+same handle to `stagewrite`, so a park made while the call is in
+flight is a discard made under it. *Not made; recorded here as
+what the server does:* the hook marks such a stage dead and
+leaves the handle alone, and that chunk releases it itself, on a
+queue proc holding no lock, which is where an engine call belongs.
+For a chunk that is not the last, the release is the look it takes
+when its call returns, which finds the stage dead and answers
+`stage expired`. A `final=1` chunk that gets PAST that look is
+still inside its step: it goes on to arbitrate and commit through
+the same handle, so the look keeps `busy` set, the give-back that
+consumes the handle is the release, and its outcome is the
+commit's rather than `stage expired`, because what step 7 discards
+is the fid's stage and this one's last step is already under way.
+Which side of the look step 7 lands on is what decides that. The
+look answers on whether the stage is still the fid's and still
+live *before* it consults the mark it was asked to keep, so a
+`final=1` chunk step 7 reached while its engine write was in
+flight is answered `stage expired` there like any other, clears
+the mark and gives the stage back at the look. The kept mark buys
+the window after the look, not the one before it.
+
+The hook's own guard is `busy` **and** a handle to leave alone.
+`busy` is what says a handler is inside a step on the stage, and
+it is also what holds the idle sweep off (§3.6) — but this rule is
+about the one call the hook may not make, and a stage with no
+handle offers none to make: the hook strips such a stage as it
+strips any other, and the give-back its owner is on its way to
+finds nothing left to release. That is what keeps the opening
+chunk's window, where the stage is busy and `g` is still nil, out
+of this clause and inside (43)'s, which is on the slot. A client
+stage holds a key and no handle, so none of this changes what step
+7 does to one.
+
+### §14(45)
+
+**What the header grammar refuses, beyond what §5.5 spells.**
+§5.5 and §5.6 give each operation a fixed set of attributes and
+make a malformed header `bad ctl`, without saying what makes one.
+*Not made; recorded here as this server's grammar:* an attribute
+the operation does not define, a repeated attribute, a missing
+required one, a `u64` that is not decimal digits, a `csum` or
+`dcsum` of the wrong length, a header line longer than 1024
+bytes, and a payload whose length is not the header's `n=` are
+each `bad ctl`; an `oid=` or `after=` outside §1.1's bound is
+`bad object name`, which §2.6 makes the answer to "any operation
+naming an oid that violates §1.1" and which §14(27) already
+prefers on the ctl path. A `len=` or `force=` that differs from
+the transfer's own is `bad ctl` too: §5.5 makes both identical on
+every chunk, so a chunk that disagrees is a header a conforming
+sender cannot send. A delta operation naming an id this receiver
+holds no record of is `out of sequence` and not `no such
+object`: §5.3's rule is that the local committed key equals
+`(pwepoch, pver)`, and an absent id has no key to equal — the
+sender re-reads `op=meta` and pushes an `op=full`, which is the
+operation for a receiver that holds nothing.
+
+**One refusal on these paths is outside §5.5's table.** A delta
+operation whose `(pwepoch, pver)` is exactly the key of a
+TOMBSTONE passes §5.3's predecessor rule — a tombstone is a
+record and carries a key — and reaches the engine, which answers
+`object deleted`. §5.5's receiver rules offer a delta only `out
+of sequence` and `stale version`. *Not made:* the string is the
+right one and comes from §2.6's set. The id has a record, the
+sender's predecessor did match it, and what stops the operation
+is that the record is a tombstone — which is what `object
+deleted` says and what neither of §5.5's two would.
+
+**The split is more lenient than §5.5 spells.** The header line
+is broken into fields by `tokenize`(2), so tabs and carriage
+returns separate fields exactly as blanks do — a header written
+with CRLF line endings parses, the `\r` falling to the rule that
+eats the blanks — and a value may be quoted rc-style, with
+`oid='a b'` reaching the field as `a b`. *Not made; recorded here
+as what the grammar accepts:* the leniency is in the split alone.
+Every value is validated after it, so a quoted oid with a blank
+in it is still `bad object name` and a quoted `ver` that is not
+decimal digits is still `bad ctl`; a sender that writes §5.5's
+grammar exactly never reaches any of it.
+
+### §14(46)
+
+**What `op=list` and `op=get` clamp, and what they refuse.** §5.6
+makes `op=list`'s `n=` a maximum the server MUST clamp to the
+negotiated `msize` less `IOHDRSZ`, and says `op=get`'s `n` "MUST
+fit the negotiated `msize`" without naming an error. *Not made;
+recorded here as what the server does:* `op=list` answers at most
+256 lines, and 64 when `n=` is absent, before the `msize` clamp
+applies at all; a line that would cross the budget is dropped
+whole rather than truncated, `more=1` says so, and the next page
+re-renders it after `after=<the last oid sent>`. Nothing is held
+between pages: each is a fresh scan of the index, run on the
+reserved queue and taking the engine's state lock a chunk at a
+time (§9), so a SEQUENCE of pages is no more a snapshot than one
+page is (§14(17)) — the index may move under a pager, which is
+what §5.6 has a reconcile pass tolerate. An `n=0` answers
+`lines=0 more=1`, a page of nothing being unable to say the
+inventory is over. An `op=get` whose `n` does not fit one `Tread`
+of the negotiated `msize` is refused `bad ctl` rather than
+shortened: the response is a line plus exactly `n` bytes
+delivered by exactly one `Tread`, so a shortened answer is one
+the caller cannot tell from the end of the object. The response's
+own `n=` IS short at that end, which is §4's clamp and what the
+caller reads the field for.
+
+Two corners of the same two rules. A page whose FIRST line alone
+crosses the budget answers `lines=0 more=1`, which a pager cannot
+advance past — it is the same answer `n=0` gets, and it is a
+standstill rather than an error. It is unreachable here: the
+smallest `msize` an attach may negotiate is `Msizemin`, 8192 plus
+`IOHDRSZ`, and an advert line over a 128-byte oid is about 300
+bytes, so the budget holds twenty of the longest line this store
+can render. And a `Tread` that offers less than the response is
+long takes what it offered and leaves the rest: the response is
+marked delivered, so the next `Tread` is the end of data.
+§5.6's "MUST offer at least the negotiated `msize` less
+`IOHDRSZ`" is the CALLER's obligation, and this is what breaking
+it costs — the server neither refuses the short read nor holds
+the remainder for a second one, because a response is delivered
+by exactly one `Tread` and a held remainder would be a second
+lifetime for this fid's state to carry.
+
+### §14(47)
+
+**§5.5's ordering rules are the sender's, and the receiver
+refuses neither.** §5.5 allows "at most one outstanding operation
+per object per `/repl` fid" and, in the same breath, lets
+`op=full` chunks for one object be pipelined. A receiver that
+refused a second outstanding operation would refuse what the
+second rule licenses. *Not made; recorded here as what the server
+does:* nothing on the receiving side counts outstanding
+operations. What the receiver owes is that two operations naming
+one object are ORDERED, and §7's pool is that — both hash to the
+same queue and run one after the other — so a sender that breaks
+the rule has its own operations serialised in arrival order
+rather than refused.
+
+### §14(48)
+
+**The adopted map is read through a refcounted snapshot, and it
+can be swapped under a running server (§7; layer-a §6.3, §5.4).**
+Item 18 has the map adopted once at start-up and never refreshed,
+and the fields that held it — the text, the parse and a bare
+`Cinst*` into the parse's instance array — were under no lock at
+all, which is sound only for as long as nothing ever replaces
+them. The refresh loop item 18 names as its open half would
+replace them under perhaps fifty readers spread across the
+attach, the write path, the ctl verbs, the two peer channels, the
+status files and the reclaim walk, and freeing the old parse
+would invalidate every one of them mid-request. *Not made; this
+is the server's own memory discipline, and it is implementation
+policy:* nothing here is on the wire or on the disk, and a
+conforming implementation may hold its map any way that gives a
+request one map.
+
+What the server does today. The map lives in an **immutable
+snapshot** — the adopted bytes, the `Cmap` they parsed to, and
+this instance's own record resolved inside that `Cmap` — behind a
+reference count. A reader takes a reference, reads, and gives it
+back; a swap publishes a new snapshot and gives the old one's
+installed reference back, so the old snapshot is freed by
+whichever reader lets go of it last. The lock over all of this is
+a **leaf** in §7's order: it is a spin `Lock` held across a
+pointer copy and an integer, never across an engine call, a
+device access, a park or another lock, and no lock is taken under
+it — §7 rules 1 and 2, on the one structure in the 9P server that
+every other structure's readers touch.
+
+A **hold is not a lock**. It blocks no swap and excludes no other
+reader; all it does is keep that snapshot's memory alive. So a
+reader may hold one across an engine call and across one of
+§13's `-X` hold points, which is what makes the rule below
+affordable: a queued object operation holds one from the head of
+its handler to the last exit of that handler's body, a render
+holds one for the whole of what it renders, and a pass or a timer
+tick takes one per pass or per tick rather than per read — the
+reclaim pass copies the two values it judges by out of one
+snapshot and lets go before the walk begins, which is the same
+guarantee for a shorter hold. What a swap guarantees a reader is
+therefore that its own map does not move: the epoch, the
+placement and the `self` a placement member is compared against
+are one map's, and a pointer into that map's instance array stays
+live for exactly as long as the hold that answered it.
+
+**The epoch a write is keyed with is the epoch it was admitted
+under.** It is read once, at layer-a §5.4 step 3's stage, carried
+in the stage to the engine call that commits (`/meta`'s
+`wepoch=`), and never re-read; a create, which §14(10) gives no
+stage, stamps the epoch of the same snapshot its admission used.
+A swap landing between admission and commit — including one
+landing while the request is parked — therefore produces a commit
+stamped with the OLD epoch, and the next operation on that object
+takes the new one, because its own admission does. The
+alternative, re-reading at the commit, would let one request be
+admitted under one epoch's placement and write under another's,
+which is precisely the split the epoch exists to detect.
+
+**`/map` renders one snapshot's text entire**, so the file is
+never a mix of two maps, and `/status`'s `status=` and `up=` are
+one record's pair.
+
+**A hold never spans the reply.** Every hold above ends before
+the `respond` that answers the message it was taken for: a queued
+handler's body returns its answer and the wrapper gives the
+snapshot back before it responds, a render gives it back before
+it returns, and the readers on the service loop get and put
+strictly before they answer. The reason is that the reply is
+where lib9p counts the request complete — inside `respond`, and
+before the reply is even written — and where it then releases the
+service, which is what §13's drain converges on and what freeing
+the context waits for. A hold outliving a respond would therefore
+be a hold outliving the context: the shutdown's own put would
+leak the snapshot it was meant to free, and the holder's put
+would take the lock and decrement the count on freed memory.
+
+Where one 9P message is two readers, it may read two maps. Four
+places, three of them two holds: a row's gate runs on the service
+loop before the queued handler behind it, `/meta`'s open admits on
+the queue and then calls a render that takes its own snapshot, and
+a `/repl` or `/rpc` write is epoch-checked on the loop before the
+operation is pushed. Each half is one map's; the pair is not. The
+fourth is of another kind: `/status` renders `status=` and `up=`
+out of the snapshot and `iid=`, `uuid=`, `monid=` and
+`monidmismatch=` out of the copies the server took at start-up, so
+it reads a snapshot beside a context copy. What keeps that one
+record is the refusals below.
+
+**Nothing swaps in production.** The only caller is a T1 entry
+point, `srvmapswap`, which parses, resolves this instance's
+record by the uuid the disk carries exactly as start-up does, and
+refuses — leaving the map in force untouched — a text that does
+not parse, that names no record with this uuid, that gives this
+uuid a different iid, or that carries a `monid` other than the
+pinned one. The last two are the values the server holds a copy
+of and `/status` renders from that copy; the `monid` refusal is
+also §6.3's own rule, which never adopts a map under another
+monitor identity. It is deliberately **not** an adoption: §6.3's
+decision (`mapadoptable`), the `monid` pin, the durable
+`epochadopt`, §14(8)'s geometry checks against the superblock and
+the copy of `leasems` into §6.4's fence state are start-up's, and
+the refresh loop of item 18's open half is what owes them —
+re-pinning `monid` under a map that changed it included (item
+32). So the memory discipline is built and adoption policy is
+not, and item 18's "adopted once at start-up and never
+refreshed" still describes what a running server does.
+
+### §14(49)
+
+**A monitor holding no map, and one whose map does not parse
+(layer-a §8.1, §8.2).** §8.1 lists `/map` as "current map, text"
+and says nothing about the monitor that has not published one:
+a partition `shoalmonfmt` has just written holds two valid
+current-map slots at `len` 0 (§10), which is a store in good
+health with no map in it. Nor does §8.1 say what happens when
+the text that IS there cannot be parsed, which a partition
+restored by hand or written by another implementation can
+produce. *Not made; recorded here as what the monitor does:*
+
+- **No map at all is not a refusal to start.** `monsrvnew`
+  succeeds, and the surface says so: `/map`'s open is refused
+  with this server's own `shoalmon: no map` (§14(54)),
+  `/instances`, `/stale` and `/health` render no records, `/maps`
+  lists nothing, and `/status` reads `hasmap=no` with every
+  map-derived field absent (§14(56)).
+- **`/map` is a refusal rather than zero bytes.** An empty read
+  is indistinguishable from a successful read of an empty file;
+  an instance would feed it to `mapparse` and be told `bad map`,
+  which is a false statement about the monitor's condition; and,
+  because §8.4's evidence is a read that transferred bytes
+  (§14(51)), an empty answer would leave the polling instance's
+  lease unrenewed with nothing on the wire to say why. The
+  refusal says the one true thing. It is at the OPEN, because
+  that is where §8.1's snapshot is taken.
+- **A current map that does not parse refuses the start.**
+  `monsrvnew` answers nil with `mapparse`'s own string, marked
+  (§14(54)). Every file of §8.1 but `/map` itself is rendered out
+  of the parse, and a monitor that cannot read its own map has no
+  business publishing an epoch against it — the same judgement
+  `srvnew` makes about a map an instance may not adopt (§14(22)).
+
+`ledger=lost` is **not** this condition: see §14(56).
+
+### §14(50)
+
+**`/maps` is a directory, and what a name in it answers (layer-a
+§8.1, §8.2, §5.2 clause 2).** §8.1 writes the row as
+`/maps/<epoch>` and §8.2 requires the last `retain` published
+maps to be kept "under `/maps`", so `/maps` is a directory; §8.1
+names no error for an element of it, and §2.6 has none for a file
+that is not there. *Not made; recorded here as what the monitor
+does:*
+
+- An element that is a run of decimal digits naming a u64 is an
+  epoch, read the way `srv/attach.c` reads `epoch=`: leading
+  zeros are part of the number, so `/maps/007` and `/maps/7` name
+  epoch 7. An element that is not is `shoalmon: no such file`.
+- An epoch the ring no longer retains is
+  `shoalmon: no such epoch`. The two are separate strings on
+  purpose: §5.2 clause 2 has an instance walk to `/maps/<E−1>`,
+  and an instance told that the epoch has aged out of §8.2's ring
+  has learned something quite different from one that spelled a
+  name wrong.
+- The listing is snapshot-at-open like every other file of §8.1
+  and for a reason directories have of their own: `dirread9p`
+  regenerates entry *n* per `Tread` (§2.2's argument), so a
+  publish landing between two reads of a live listing would shift
+  every index below it. What the fid holds is the ring's
+  positions, not its bytes. A **walk** still asks the store, so
+  an epoch that ages out between the listing and the walk is
+  refused rather than served from whatever now occupies the slot.
+- `forceepoch` and §8.6's rebuild path may publish one epoch
+  twice (§10, `monlookup`), which would put one name in the
+  listing twice. The newest publish — the greater `seq`, which is
+  the one `monlookup` answers — is listed and the older is
+  dropped, so the listing and the walk agree.
+
+### §14(51)
+
+**What "a successful read of `/map`" is (layer-a §8.4).**
+*Normative in its consequence, implementation policy in its
+wording.* §8.4 makes `lastseen(i)` "the time of instance *i*'s
+most recent successful read of the monitor's `/map`, or its most
+recent `register`, on an attach with `role=instance,peer=i`", and
+the whole of the automatic demotion stands on it — but 9P has no
+"read of a file", only a `Topen` and a sequence of `Tread`s, and
+§8.4 does not say which of them is the event. *Not made; recorded
+here as the definition this monitor records evidence by:*
+
+> A `Tread` of `/map`, on a fid whose **attach** carried
+> `role=instance,peer=i`, answered with a count **greater than
+> zero**, from a snapshot that is **still the current map**.
+
+Every such read moves `lastseen(i)` to the moment it is answered.
+The open does not, a count of zero does not — that is end of
+data, not a transfer — a read of any other file does not, and a
+read on a `reader` or `admin` fid moves nothing whatever it
+names. The role is the attach's and rides on every fid derived
+from it, so a walk clones it and the rule is decidable per fid.
+
+Why a transfer and not the open: an open proves the instance
+asked, a transfer proves it was given the map, and on a store
+with no map there is no open to have (§14(49)). Why every such
+read and not only the first: §8.4 asks for the most recent, and
+an instance that re-reads one long-lived fid every `pollms` is
+refreshing exactly the channel §8.4 is about.
+
+**Why the snapshot must still be current.** `/map` is
+snapshot-at-open (§8.1), so a fid opened at epoch *E* answers
+*E*'s bytes for as long as it is held. A rule that counted every
+such read would let a wedged instance renew its lease forever
+while serving a dead epoch: publish *E+1* moving primaryship from
+X to Y, and Y adopts and serves while X never sees *E+1*, does
+not self-fence under F1 — it received bytes, so as far as it can
+tell it refreshed — and is not demoted at `deadms` either,
+because the channel looks alive. Two primaries with no automatic
+recovery, which is §6.4's hazard. F1 and F2 compose only if the
+monitor's `lastseen(i)` is no fresher than the instance's last
+successful refresh in §6.3's sense, and a read of a frozen
+snapshot is not one — §6.3 already refuses to count an
+epoch-regressed or `monid`-mismatched map as a refresh, and this
+is the monitor's side of the same judgement.
+
+The predicate is the slot store's `seq` (§10): the render stamps
+the fid with the `seq` of the map it copied, and a read renews
+only while that stamp is the current map's. `seq` and not the
+epoch, for §14(55)'s reason — one epoch can be published twice.
+The transfer is still the event, and between publishes an open
+fid's bytes ARE the current map, so an instance polling one
+long-lived fid every `pollms` renews exactly as before. After a
+publish that fid stops renewing and `deadms` begins to run; the
+instance renews again the moment it reopens, which is what an
+instance actually tracking the map does anyway, because a
+snapshot cannot tell it the epoch has moved.
+
+**Two residuals of where the predicate sits**, recorded for the
+unit that builds the demotion rule.
+
+*The `Ropen`→`Tread` window.* The render stamps the fid at the
+open, so a publish that lands between that render and the fid's
+first `Tread` makes the stamp stale before the instance has read
+a byte: that poll does not renew, although the instance did
+everything §6.3 asks of it. One lost poll is harmless — the
+instance reopens on the next `pollms` and renews off the new
+map. `deadms`/`pollms` consecutive losses are not: the monitor
+would publish `up=no fenced=yes` for an instance that kept
+refreshing successfully in §6.3's sense, which is F2's **bad**
+direction, not the "no fresher than" one the paragraph above
+argues. At the defaults that is 10000/1000 = **10** consecutive
+losses of a race one 9P round trip wide, against publishes that
+are an operator's actions — theoretical, and recorded because it
+is the direction the rest of this item does not cover and the
+unit that builds the demotion rule is the one that would have to
+weigh it.
+
+*Seq identity, not content identity.* The predicate compares
+`seq`, so a republish of byte-identical text — §14(55)'s case of
+one epoch published twice, which `forceepoch` (§8.3) and §8.6's
+rebuild path reach — leaves a fid's stamp stale although the
+bytes it serves ARE the current map. That is the one case where
+"not current" is factually false, and it withdraws evidence from
+a fid that deserves it. *Implementation policy:* `seq` identity
+is one comparison against a value the accessor already returns,
+whereas content identity is a `memcmp` of the whole map text
+under `monlk` on every recording read; the cost of being wrong is
+one poll of withheld evidence, which the `pollms` reopen heals.
+
+The `register` half of §8.4's rule is not built: the verb is not
+(§8.3's table, `mon/ctl.c`), and the unit that builds it records
+evidence through the same call, with **no** currency predicate —
+a `register` is a write the instance made now, not a copy it is
+re-reading, so there is no snapshot whose currency could be in
+question. The consumer — §8.4's demotion —
+is not built either. `lastseen(i)` is recorded for any iid an
+attach names, including one no map carries, because §3.4 step 2
+has an unregistered disk attach `role=instance` before any map
+knows it (§14(53)); evidence for such an iid is held and rendered
+nowhere until a map carries the record.
+
+The clock is `time(2)`'s seconds, which is what §8.1's
+`lastseen=<u64 seconds>` asks for; §14(56) has what that costs
+`/health`'s `silent=<ms>`.
+
+### §14(52)
+
+**`registered=` is recorded nowhere, and `conflict=node` cannot
+be detected (layer-a §8.1, §3.4 step 5).** §8.1 makes
+`/instances`' field names normative — it is the operator's
+conflict-resolution surface — and two of them are facts this
+monitor does not hold. `registered=<u64 seconds>` is the time of
+the instance's last registration, and nothing durable records
+one: §3.1's `instance` record has no such attribute, the map is
+the monitor's only durable state (§10), and `register` is not
+built. `conflict=node` marks a disk that registered from a node
+other than the one it is bound to, which needs the node a
+`register` arrived *from*. *Not made; recorded here as what the
+file says:*
+
+- `registered=0` on every line. The field name is normative and a
+  parser of this file is entitled to find it, so it is present;
+  `0` is not a time and MUST be read as "this monitor holds no
+  registration record". The contrast with §14(23), where four
+  `/status` fields are absent rather than zero, is deliberate:
+  those are SHOULD-present fields whose absence is a legal
+  reading, and this one's name is normative.
+- `conflict=` absent from every line, which by §8.1's own grammar
+  — the field is conditional there — means "no conflict". That is
+  honest as far as it goes: this monitor cannot detect one and
+  never claims to have. The unit that builds `register` owns both
+  halves, and `rehome` (§8.3) is unreachable until it does.
+
+`lastseen=` on the same line is live and is §8.4's evidence
+(§14(51)), rendered `0` for an instance never seen.
+
+### §14(53)
+
+**§8.1's attach grammar and role matrix have cells §8.1 does not
+state.** §8.1 gives the grammar
+`aname = attr *("," attr)`, `attr = "role=" (…) / "peer=" iid`,
+says `role` defaults to `reader` and `role=instance` MUST carry
+`peer=`, and grants `reader` and `instance` "/map, any
+/maps/<epoch> … and the status files, and nothing else". It names
+no attach error, says nothing about what `admin` may reach, and
+§8.3's verb tables require `role=instance` to reach `/ctl` for
+writing — which "nothing else" read as a statement about the
+whole surface would forbid. *Not made; recorded here as this
+server's grammar and matrix,* which is one table in
+`mon/tree.c` with a column each for walk, open-for-read and
+open-for-write:
+
+| file | walk | open for read | open for write |
+|---|---|---|---|
+| `/` | all | all | — |
+| `/ctl` | all | admin | instance, admin |
+| `/map` | all | all | — |
+| `/map.next` | admin | admin | admin |
+| `/maps` | all | all | — |
+| `/maps/<epoch>` | all | all | — |
+| `/instances`, `/stale`, `/health`, `/status` | all | all | — |
+
+- **`/ctl` is writable by `instance` and `admin` and not by
+  `reader`.** §8.3's two tables are exactly those two roles and
+  `reader` has no verb in either, so its refusal belongs at the
+  open. For the two that do have verbs the gate that decides is
+  §8.3's per-verb Role column, answering `permission denied` —
+  which is a rule with meaning only if an `instance` fid can hold
+  `/ctl` open and be refused an operator verb, and the converse.
+  That is the same reading §14(24) takes of §2.5 for the
+  instance's `/ctl`, narrowed by one role because §8.3, unlike
+  §2.5, has rows that are not `admin`.
+- **`/map.next` is `admin` alone in all three columns.** It is
+  the operator's staging surface (§8.3), not one of §8.1's status
+  files, and an uncommitted map is not something a reader or an
+  instance has any use for. Being outside the walk column, it
+  does not appear in a non-admin fid's listing of `/`.
+- **`admin` may read everything `reader` may.** §8.1 grants the
+  operator role nothing explicitly; an operator role that could
+  not read the map it is editing would be unusable.
+- **`/ctl` is readable by `admin` alone, and reads as no bytes.**
+  §8.1 grants `reader` and `instance` `/map`, any
+  `/maps/<epoch>` and the status files "and nothing else", and
+  `/ctl` is not one of the status files it lists — it is §8.3's
+  verb surface. The write cell above is not an exception to that
+  sentence, because an `OWRITE` open is not a read and §8.3
+  REQUIRES `role=instance` to reach it; an `OREAD` open by those
+  two roles is exactly what "nothing else" excludes, and there is
+  nothing behind it for them to learn — the file reads as no
+  bytes for the operator too. `ORDWR` needs both columns and so
+  is `admin`'s as well.
+- The refused cell is always `permission denied`, §2.5's
+  convention, at the open — or at the walk for `/map.next`, where
+  the row is outside the role's walk column and the answer is the
+  same string. The one exception is not this server's: the write
+  column of the two **directory** rows is unreachable, because
+  lib9p's `sopen` answers a non-read open of a `QTDIR` fid with
+  `is a directory` before the server is called at all. The rows
+  carry no write bit for any role all the same, so the matrix
+  stays one table and does not depend on lib9p for a refusal.
+
+The attach grammar's fills, all answering §2.6's `bad aname`, are
+the reading §14(25) takes of §2.1 applied to §8.1's own grammar:
+an unknown attribute, a repeated attribute, a role spelling that
+is not one of the three, and `role=instance` with no `peer=`.
+`epoch=` is an unknown attribute here and not a parsed-and-
+ignored one — "no epoch appears in the monitor's `aname`: the
+monitor is where epochs come from" — while a `peer=` on a role
+that does not need it parses and is ignored, because the grammar
+permits it on any attr list. Two fills go the other way:
+
+- **An absent or empty `aname` is `role=reader`**, not a refusal.
+  That is what "role defaults to reader" has to mean for the
+  caller that sends no attributes — a plain `mount`, or a client
+  library that only reads `/map`. It is the one place this
+  grammar is more permissive than §2.1's, where an empty `aname`
+  omits an epoch `role=client` REQUIRES.
+- **`peer=` is not checked against the map.** §3.4 step 2 has a
+  disk that has never been registered attach `role=instance` to
+  write `register`, so it is by construction in no map, and a
+  membership check would make registration impossible. This is
+  the opposite of §6.4 F3's receiver half in `srv/`, where a
+  `role=repl` `peer=` that is not a non-dead instance of the
+  current map is exactly the attach to refuse — and the
+  difference is which direction the attach runs in.
+
+### §14(54)
+
+**The monitor's local error prefix, and its four strings (layer-a
+§2.6, §3.7).** §2.6 is explicitly ONE prefix-free set shared by
+storage instances and the monitor, and §3.7's mapping rule is
+normative: a condition §2.6 names MUST be answered with §2.6's
+prefix and nothing else, and an internal or device error MUST
+NEVER begin with one. §14(29) gives the object server the local
+prefix `shoalsrv: ` for the second class; the monitor needs one
+of its own. *Not made; recorded here as this server's policy:*
+every error that is not a §2.6 condition goes on the wire under
+the prefix `shoalmon: `. It shares no prefix with any §2.6 entry
+and none with `shoalsrv: `, so the three sets stay prefix-free
+against each other and a client library that talks to both
+servers parses errors with one rule. `no valid current-map slot:
+…` and `no valid monitor header: …` from §10, and an allocation
+failure out of `mapparse` — which `lib/shoal.h` warns is not
+`bad map` — are that case.
+
+Four local strings are this server's own, and each is the answer
+after the role gate, never instead of it:
+
+- `shoalmon: not built` — a file or a ctl verb whose body is not
+  built, which is a promise that a later unit fills that cell in.
+  In this build that is every verb of §8.3 and the `/map.next`
+  write, and nothing else: `/map.next`'s write is the **only**
+  file cell in the tree that answers it. `Tcreate` and `Tremove`
+  answer `permission denied` after the role gate — §2.5's
+  convention, and honest, because no unit is going to build a
+  create or a remove for a tree of synthetic files — and so does
+  a `Twstat` that sets any field but the name; a `Twstat` that
+  changes the name answers §2.6's `no rename`, which is the
+  string §2.6 has for exactly that.
+
+  A `Twstat` whose every field is "don't change" is not one of
+  those. It asks for no change, 9P clients use it as a sync of a
+  fid, and it **succeeds** — on every file of this tree, for
+  every role that holds a fid on the row, and before the role
+  gate rather than after it, since a role gate on an operation
+  that changes nothing would be a claim about an operation that
+  does not exist. `srv/obj.c` answers the same message the same
+  way on the instance's tree, and a client library that talks to
+  both servers is entitled to one answer. *Implementation
+  policy*: §2.6 and §8.1 leave the case open, and a server that
+  refused it would be within both.
+- `shoalmon: no such file` — a name in `/` or in `/maps` that
+  this tree does not have (§14(50)), and any element named on a
+  fid that is not a directory, `..` included: lib9p's
+  `Ewalknodir` covers only the fid a `Twalk` starts from, so the
+  second element of `/ctl/..` is this server's to refuse.
+- `shoalmon: no such epoch` — a `/maps` element that is a u64 and
+  names a map the ring no longer retains (§14(50)).
+- `shoalmon: no map` — a `/map` open on a store holding no map
+  (§14(49)).
+
+Eight of §2.6's strings are the monitor's own to emit:
+`permission denied` (§8.1's roles and §8.3's per-verb gate),
+`bad ctl` and `unknown ctl` (§8.3), `bad aname` (§8.1's attach),
+`bad open mode` (an open carrying a bit outside `OMASK|OTRUNC` —
+`ORCLOSE` is a remove arranged one message ahead and no row of
+this tree removes anything, and the gate is the one `srv/`'s
+object rows apply), `no rename` (a `Twstat` that changes the
+name), `bad map` (§8.1's commit validation, not built) and
+`disk full` (an oversize map, §10). The whole of §2.6 is written down in
+`mon/err.c` all the same, for the reason `srv/err.c` gives: a
+unit that builds one of the remaining handlers names a string
+that is already there.
+
+### §14(55)
+
+**Qids and stat for the monitor's tree (layer-a §8.1, §2.3).**
+§8.1 fixes no qids and §2.3's rules are written for an instance's
+`/obj`. *Not made; recorded here as what the monitor answers:*
+
+- A `/maps/<epoch>` entry's `qid.path` is the published map's
+  `seq` — §10's one seq space for the whole slot store, strictly
+  increasing, never reused, and 1 at the first publish. The
+  epoch is the wrong value: `forceepoch` (§8.3) and §8.6's
+  rebuild path can publish one epoch twice, and §2.3's "MUST
+  differ between distinct" entries would fail. `seq` satisfies
+  §2.3's spirit for free — it is allocated, monotonic and
+  durable, which is what §2.3 requires of an object's path and
+  forbids a hash from claiming.
+- The fixed files take paths above every value a `seq` can reach
+  in this design, so no two names of this tree share one.
+- `qid.vers` is 0 everywhere. §2.3 makes it the low 32 bits of
+  `ver`, which is an object's; nothing in this tree has one, and
+  a published map never changes once it is in the ring. A file
+  whose contents move — `/map` across a publish — is a different
+  file at the next open, which is what snapshot-at-open means,
+  and 9P's version field is not how a client learns that: it
+  re-reads.
+- `qid.type` is `QTDIR` for `/` and `/maps`, `QTFILE` for
+  everything else.
+- `stat` reports `length` 0 for **every** file of this tree,
+  including `/maps/<epoch>`, whose length is known and fixed.
+  Every file here is synthetic — its bytes are composed when the
+  fid is opened — and 0 is the Plan 9 convention for exactly
+  that. One rule for the whole tree is worth more than a byte
+  count on one row; a reader that wants the size reads the file.
+  `mode` is the row's, `mtime`/`atime` are 0, and
+  `uid`/`gid`/`muid` are `shoal`, as `srv/` answers them.
+
+### §14(56)
+
+**What `/status` and `/health` report, and the fields that are
+not measurements (layer-a §8.1, §8.4, §8.6).** §8.1 asks
+`/status` for `epoch=`, `monid=`, `uptime=`, "the timer
+attributes in force", `retain=`, `ledger=ok|lost` and
+`pending=<n>`, and makes the format otherwise implementation
+policy; it asks `/health` for
+`iid= lastrefresh= silent= reports=` per instance and makes
+everything past those names implementation policy too, "and so is
+the whole file's content in the sense that matters: nothing in
+this design reads it except a human". *Not made; recorded here as
+what the two files say:*
+
+`/status`, one attribute per line:
+
+- `hasmap=yes|no` first, because every field below it that comes
+  from the map is present only in the `yes` case (§14(49)). A
+  monitor that has not published has no epoch, no `monid` and no
+  timers, and a zero for each would be a claim about a cluster
+  that does not exist.
+- `epoch=` is the map TEXT's, not the slot's stamp: §10 records
+  the stamped epoch "for the operator's benefit" and the text is
+  the authority.
+- The timers in force, as the map carries them: `pollms=`,
+  `leasems=`, `replms=`, `deadms=`, `outmins=`, `tombdays=`,
+  plus `mincopies=` and `replicas=`, which are not timers but are
+  the other two numbers an operator reads this file to check.
+- `retain=` is the map header's attribute — the retention §8.2
+  requires of the monitor — and `slots=` is the ring the
+  partition was formatted with (§10), which is what this monitor
+  can actually keep. The two are set independently, so an
+  operator who raised `retain` above `slots` can see it here.
+  `maps=` is how many published maps the ring holds right now and
+  `seq=` is the current map's, both beyond §8.1's list and
+  present because nothing else reports the slot store's state.
+- `ledger=ok`, always. §8.6's `lost` is the verdict of a monitor
+  **rebuilt** with no recoverable map, reached by the §8.6
+  start-up that reads every registered instance's `/status` and
+  `/stale`; that path is not built, so nothing here can have
+  reached it. An empty store is not that verdict — a fresh
+  cluster and a lost ledger are different facts, and `hasmap=no`
+  is the one this monitor knows. §8.6's other `/status` report,
+  the unreachable-instance condition that MUST block publishing,
+  belongs to the same unbuilt path.
+- `pending=0`, always: staging is `/map.next`'s and the next unit
+  builds it.
+
+`/health`, one line per instance record in the current map:
+
+- `lastrefresh=` is §8.4's `lastseen(iid)` in seconds (§14(51)),
+  `0` for an instance never seen.
+- `silent=` is the milliseconds since, which is the quantity
+  §8.4's demotion compares against `deadms` — so this file is
+  where that rule will be able to show its working. Because the
+  evidence clock is `time(2)`'s seconds (§14(51)), the value is
+  always a multiple of 1000; `deadms` defaults to 10000, so the
+  granularity costs the rule nothing. An instance that has just
+  refreshed reads `silent=0`, which is the truth about it.
+- An instance never seen has no `lastrefresh` to subtract from,
+  and its `silent=` is the milliseconds since this service
+  started, **floored at one second**. The milliseconds since the
+  start are a true lower bound on how long the channel has been
+  quiet, and a flat `0` would read as "heard from just now"
+  however long the monitor had been up, which is the one thing it
+  must not say — but on a clock of whole seconds that
+  subtraction IS `0` for the monitor's first second, so the floor
+  is what makes the sentence true rather than true-after-a-while.
+  It understates the silence by under a second against a `deadms`
+  that defaults to ten, and only for an instance the demotion
+  rule has no reading for anyway.
+- Neither subtraction can run backwards. `time(2)` is not
+  monotonic, and an unsigned wrap on a clock that went back
+  between the reading recorded and the reading taken would render
+  a silence of some hundred million years; both subtractions are
+  guarded and yield `0` instead. The guard is not the last word
+  on the never-seen branch: the one-second floor above is applied
+  after it, so a backward clock renders `silent=1000` there and
+  `silent=0` on the seen branch. That is the floor doing exactly
+  what it is for — the never-seen branch must never read "heard
+  from just now" — and a second against a `deadms` of ten
+  thousand costs the demotion rule nothing.
+- `reports=` is empty on every line. It is the instances that
+  currently claim they cannot reach this one, which the
+  `unreachable`/`reachable` verbs of §8.3 record; those are the
+  unit after next's. The field is present because §8.1 names it.
+### §14(57)
+
+**The `msize` floor is the client's to report and somebody else's
+to refuse (layer-a §5.5).** §5.5 has an instance negotiate at
+least 8192 + `IOHDRSZ`, refuse to operate below that floor rather
+than halve cluster throughput silently, and report what it
+negotiated. The 9P client (§12) is not an instance: it is also
+what a tool dials a monitor with, and what a T1 case dials a stub
+with. *Not made; recorded here as this library's policy:*
+`nineopen` proposes what it was given, `ninemsize` answers what
+came back, and the floor is enforced by NOBODY here — the peer
+client that dials a storage instance is what refuses a connection
+below it, and `Ninemsizefloor` is in `lib/shoal.h` so that the
+number is spelled once. What the client does refuse is what 9P
+itself forbids: a version it did not offer, and an `msize` ABOVE
+the proposal, which is a peer answering with something that was
+never on the table, and a REPLY longer than the negotiated
+`msize`. That last one is judged from the four-byte length header
+before the rest of the message is read, rather than left to
+`read9pmsg`(2): `read9pmsg` judges the length against the buffer
+it was handed and answers an over-long message with the same `-1`
+a broken transport gives, so the same violation would be
+`Ninebotch` when the peer had lowered the `msize` and `Ninedead`
+— "dial me again" — when it had not, which is the common case.
+It is `Ninebotch` either way. The server's half of the same rule is
+§14(20), which enforces the floor at `Tattach` — so a connection
+below it negotiates, and is refused at the attach with a string
+the client hands the caller verbatim.
+
+### §14(58)
+
+**What a timed-out exchange leaves behind (layer-a §5.4,
+§5.4.1).** layer-a bounds every peer operation by `replms` and
+says nothing about the tag of one that was not answered in time.
+9P does: a tag may not be reused until the reply carrying it has
+been read, or a `Tflush` naming it has been answered. *Not made;
+recorded here as this library's policy:* a call whose deadline
+passes answers `Ninetimeout` within one timer tick of it, and the
+client sends a `Tflush` for that tag itself **without waiting for
+the `Rflush`** — so the call costs the deadline, one tick and one
+write, and no more. Until that `Rflush` arrives the tag is not
+handed out again and the fid it named stays busy (§14(60)); a
+reply that arrives for it meanwhile is read off the wire and
+**discarded where it arrives**, which is what 9P has a client do
+with the answer to a request it flushed and what §5.4.1 says of
+the same exchange from the server's side. `nineheld` and
+`ninelate` make those two states observable, since a caller has
+no other way to see either. A peer that answers neither the
+request nor the `Rflush` holds that one tag and that one fid for
+the life of the connection: the client will not reuse a tag the
+peer may still answer, and a caller that wants them back closes
+the connection.
+
+**That bound holds only because a stalled write kills the
+connection.** `write(2)` on a peer that has stopped reading blocks
+until the peer reads, which is layer-a §5.4's own dead-peer
+scenario arriving on the sending side, and it blocks holding the
+one write lock, so every other exchange on the connection piles up
+behind it and the `Tflush` above, which is on the timeout path,
+could never be written at all. A peer that will not ACCEPT a
+message within the exchange's deadline therefore counts as dead:
+there is nothing to flush, because nothing was sent, and nothing
+to wait for. The writer marks the connection with the write's
+deadline before entering `write(2)`; the timer, finding a write
+outstanding past it, kills the connection `Ninedead` with a
+string naming the stalled `T`-message and calls `Ninecfg.hangup`
+(§14(59)) so that the blocked `write` returns, and the waiter
+collects `Ninedead` rather than `Ninetimeout`. The `Tflush`'s own
+write is bounded the same way, by a fixed 1000 ms rather than by
+an exchange's deadline: it has no exchange of its own and nobody
+waits for it, and the number has only to be far above a busy
+peer's read of six bytes and far below the life of a connection.
+With no `hangup` callback the connection still dies and the
+waiters are still answered; what waits is the writer's own proc,
+until the peer reads or the fds go.
+
+**Either deadline covers the wait for the write lock as well as
+the write.** A write's deadline is taken before the lock is asked
+for — the exchange's when the call starts, the `Tflush`'s where
+the `Tflush` is built — so the time a writer spends queued behind
+another writer's message is charged to it, and what the timer
+judges is the sum. That is the bound layer-a §5.4 asks for: what
+it bounds is the operation the caller asked for, and a caller
+queued for the lock is waiting on the peer just the same, since
+what holds the lock is another write into the same peer. The
+consequence is that a peer which was accepting messages
+throughout can still have its connection killed `Ninedead`, if
+the writer in front held the lock longer than this writer's
+remaining deadline; the 1000 ms above is the figure that has to
+absorb it, being fixed rather than the caller's. *Implementation
+policy:* a client may instead start the clock where the write
+does, at the price of leaving the queueing itself unbounded — and
+the queue is exactly where a stalled write puts every other
+exchange on the connection.
+
+**That mark is owned, and the write lock is what owns it.** There
+is one mark per connection, because there is one writer at a time
+— but a connection has many writers over its life and they hand
+the write lock from one to the next. A writer that cleared the
+mark after letting the lock go would be clearing the mark of the
+writer which overtook it, leaving that write with nothing
+bounding it at all, so the bound above would hold for a
+connection with one writer and go the moment two exchanges
+overlapped. What prevents that is where the clear is: a mark is
+settled inside the write lock's own hold, before the lock is
+released, so the next writer has not reached the lock yet and has
+no mark for this one to clear. The mark also carries the
+generation of the write that set it, and the generation is tested
+before the clear; with the clear where it is, no other writer can
+have taken a generation in between, so that test cannot fail. It
+is defence, against a clear that ever moves outside the lock,
+which is what would let a writer clear a mark from further off
+and the timer kill a connection over a deadline no outstanding
+write has.
+
+### §14(59)
+
+**Four ways an exchange can end that are not an `Rerror`, and
+when a closed connection's memory goes (layer-a §2.6, §3.7).**
+§2.6's strings say what a RECEIVER refused; they have nothing to
+say about a peer that never answered, a peer that hung up, a peer
+that broke 9P, or a request that never reached the wire. §3.7's
+rule — an internal error never begins with a §2.6 prefix — is
+what those must not be confused with. *Not made; recorded here as
+this library's policy:* the client answers an outcome code rather
+than a string, and `Ninetimeout`, `Ninedead`, `Ninebotch`,
+`Ninebusy` and `Ninelocal` are five distinct ones; an `Rerror` is
+`Nineerr` and its string is handed over **verbatim**, with
+nothing added, because a caller matches §2.6's spellings exactly.
+Every local string carries the prefix `ninep: `, which shares no
+prefix with §2.6's set or with the server's `shoalsrv: `
+(§14(29)), so the marking is visible to a caller that relays one
+rather than merely intended.
+
+**A short `Rwalk` is one of those outcomes.** 9P answers a walk
+that failed partway with an `Rwalk` carrying fewer qids than there
+were names, and leaves `newfid` uncreated. That is not `Nineok`:
+there is no `newfid` to clunk and no full walk to take
+`Ninerep.qid` from, and a caller that read `qid` would get the
+last qid WALKED rather than the one it asked for. Nor is it
+`Nineerr`, which is §2.6's string verbatim and nothing was refused
+in those words — nothing was sent back as an error at all. It is
+`Ninelocal`, with a string naming how many of the names the walk
+got; `Ninerep.nwqid` and `Ninerep.wqid` carry the partial result
+for a caller that wants it. A protocol violation kills the
+connection as transport death does, and stays distinguishable
+from it: a peer that hangs up is one to dial again, and a peer
+that answers on a tag nobody sent is not.
+
+**The memory goes late, and the going is observable.**
+`nineclose` answers every exchange in flight `Ninedead` and marks
+the connection closed, and the memory, the fds and the two procs
+go when the LAST of the caller, the reader, the timer and any
+exchange still unwinding lets go. `Ninecfg.freed` is called as the
+last act before the memory goes: §9's deferred free and §13's
+`Storecfg.freed` hook again, for the same reason and with the same
+discipline. It observes the end of a handle the caller HELD, so a
+`nineopen` that answers nil never calls it, however far it got: an
+allocation that failed, a `connect` that failed, a `spawn` that
+failed, a peer whose `Rversion` broke 9P and a `Tversion` that
+timed out are silent alike, because a caller cannot be told the
+release of something it was never given. The rule about calls is
+`storeclose`'s: one in flight when the close runs is safe, since
+the exchange holds a reference of its own, and one STARTED after
+it is undefined.
+
+**Whose moment that is depends on `Ninecfg.hangup`.** A proc
+parked in `read(2)` or `write(2)` cannot be recalled from inside
+the library: the only mechanism is a note, and §7 rules notes out
+for exactly the procs this library makes. The owner of the fds
+can, because they are its fds, so the transport's owner supplies
+a third callback beside `connect` and `spawn`, documented in
+`lib/shoal.h`: break every blocked read and write on this
+connection's fds, MAY be called more than once, and after it a
+read or a write on them comes back rather than blocking. A network
+connection takes `hangup` written to its ctl file. A pipe pair
+takes the end the client reads closed and the end it writes
+**drained, not closed**: `pipewrite` posts `sys: write on closed
+pipe` to a proc blocked writing a pipe whose reader has gone
+(`/sys/src/9/port/devpipe.c:310`, 9front), and that note kills the
+proc — which on the write path is the caller's own — rather than
+failing its write.
+`nineclose` calls it, a `nineopen` that fails calls it, and the
+timer calls it when a write has stalled past its deadline
+(§14(58)). With one, a close reclaims everything within the time
+the callback takes, whatever the peer is doing. Without one — it
+is optional — a close of a connection whose reader is inside
+`read(2)` reclaims nothing until the peer speaks or hangs up, and
+a peer that does neither holds the memory, both fds and two procs
+for the life of the program. The reader is sent into `read(2)`
+only once a request is ON THE WIRE, never merely once a slot is
+armed, so a request refused locally after its slot was taken
+leaves the reader parked where it was and a close of an idle
+connection reclaims everything at once; that much holds with no
+callback at all.
+
+**`spawn`'s own contract, and this part is normative.** The two
+procs are made through §7's callback, and what the callback
+answers is not free: `spawn` **MUST** make procs of the calling
+program's own flavour — `proccreate` under libthread,
+`rfork(RFPROC|RFMEM)` under plain libc — and a program **MUST
+NOT** mix the two on one connection. libthread routes libc's
+`qlock` and `rsleep` through a rendezvous of its own
+(`/sys/src/libthread/main.c:28`, `_qlockinit(_threadrendezvous)`)
+and resolves the current thread through a `privalloc`(2) slot
+(`:27`), which `rfork(RFMEM)` shares between the procs that
+inherit it, so a bare-`rfork` proc contending on a client
+`QLock` inside a libthread program corrupts that state rather
+than merely blocking oddly. That is the rule for any
+implementation of this client that coordinates its procs with
+libc's `QLock` and `Rendez`, and a caller keeps it whether or not
+the procs are two — this client's being two, and being a reader
+and a timer, is the implementation policy part. The rule is the
+client's and not just the engine's (§7) because a connection is
+shared by more procs than a store is.
+
+### §14(60)
+
+**One outstanding request per fid, widened from `/rpc` to every
+fid (layer-a §5.6).** §5.6 makes it a rule of one channel: a
+second `Twrite` to an `/rpc` fid before the response is read MUST
+fail `bad ctl`. layer-a says nothing about two requests on any
+other fid at once, and 9P permits them. *Not made; recorded here
+as this library's policy:* the client refuses a second request on
+ANY fid that already has one outstanding, answering `Ninebusy`
+before anything is written, so the peer never sees it. Two
+reasons. §5.6's rule cannot be kept by a caller that cannot see
+the fid's state — an `/rpc` exchange is a `Twrite` and then a
+`Tread`, two calls, and what must not interleave them is one of
+several procs sharing a connection — so the only place it can be
+enforced is here. And the rest of 9P has no use for the freedom:
+a second `Tread` on a fid whose position the first is moving, or
+a `Tclunk` beside a request naming the fid, is a caller bug in
+every case this build has. A `Twalk` holds BOTH of the fids it
+names for the exchange, the one it walks from and the `newfid` it
+walks to, so that two concurrent walks cannot target one `newfid`
+— the second is refused here rather than racing for a fid the
+server would give to one of them. A fid a timed-out exchange
+abandoned counts as busy until its `Rflush` (§14(58)), because the
+peer may still be working on it. The refusal is local and is NOT
+§2.6's `bad ctl`: nothing was sent, so no receiver refused anything.
 
 ## 15. Alternatives considered
 
